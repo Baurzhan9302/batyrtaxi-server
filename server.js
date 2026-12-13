@@ -1,5 +1,7 @@
 const express = require("express");
 const { Pool } = require("pg");
+const fs = require("fs");
+const path = require("path");
 
 const app = express();
 app.use(express.json());
@@ -29,14 +31,28 @@ app.get("/db-check", async (req, res) => {
     });
   } catch (error) {
     console.error("Database error:", error.message);
-    res.status(500).json({
-      status: "database error"
-    });
+    res.status(500).json({ status: "database error" });
   }
 });
 
-const PORT = process.env.PORT || 3000;
+async function start() {
+  try {
+    const schema = fs.readFileSync(
+      path.join(__dirname, "schema.sql"),
+      "utf8"
+    );
 
-app.listen(PORT, "0.0.0.0", () => {
-  console.log(`BatyrTaxi API running on port ${PORT}`);
-});
+    await pool.query(schema);
+    console.log("BatyrTaxi database tables are ready.");
+
+    const PORT = process.env.PORT || 3000;
+    app.listen(PORT, "0.0.0.0", () => {
+      console.log(`BatyrTaxi API running on port ${PORT}`);
+    });
+  } catch (error) {
+    console.error("Startup/database error:", error.message);
+    process.exit(1);
+  }
+}
+
+start();
