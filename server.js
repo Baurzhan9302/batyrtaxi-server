@@ -31,6 +31,141 @@ function adminAuth(req, res, next) {
   next();
 }
 
+
+const SESSION_COOKIE = "batyrtaxi_admin";
+const SESSION_HOURS = 12;
+const loginAttempts = new Map();
+
+function getCookie(req, name) {
+  const header = req.headers.cookie || "";
+  for (const part of header.split(";")) {
+    const item = part.trim();
+    const index = item.indexOf("=");
+    if (index > 0 && item.slice(0, index) === name) {
+      return decodeURIComponent(item.slice(index + 1));
+    }
+  }
+  return "";
+}
+
+function hashSession(token) {
+  return crypto.createHmac("sha256", process.env.SESSION_SECRET)
+    .update(token).digest("hex");
+}
+
+function sameOrigin(req) {
+  const origin = req.get("origin");
+  if (!origin) return true;
+  try {
+    return new URL(origin).host === req.get("host");
+  } catch {
+    return false;
+  }
+}
+
+function adminSessionAuth(req, res, next) {
+  const token = getCookie(req, SESSION_COOKIE);
+  if (!token || !process.env.SESSION_SECRET) {
+    return res.status(401).json({ error: "Unauthorized" });
+  }
+
+  const tokenHash = hashSession(token);
+  pool.query(
+    `SELECT id FROM admin_sessions
+     WHERE token_hash = $1 AND expires_at > NOW()`,
+    [tokenHash]
+  ).then(result => {
+    if (!result.rowCount) {
+      return res.status(401).json({ error: "Session expired" });
+    }
+    req.adminSessionTokenHash = tokenHash;
+    next();
+  }).catch(error => {
+    console.error("Session error:", error.message);
+    res.status(500).json({ error: "Session check failed" });
+  });
+}
+
+app.post("/admin/login", async (req, res) => {
+  if (!sameOrigin(req)) {
+    return res.status(403).json({ error: "Invalid origin" });
+  }
+
+  const passwordHash = process.env.ADMIN_PASSWORD_HASH;
+  const secret = process.env.SESSION_SECRET;
+
+  if (!passwordHash || !secret || secret.length < 32) {
+    return res.status(503).json({ error: "Admin login not configured" });
+  }
+
+  const ip = req.ip || "unknown";
+  const now = Date.now();
+  let attempts = loginAttempts.get(ip);
+
+  if (attempts && now < attempts.until && attempts.count >= 5) {
+    return res.status(429).json({ error: "Too many attempts" });
+  }
+
+  const password = req.body && req.body.password;
+  if (typeof password !== "string" || password.length > 200) {
+    return res.status(400).json({ error: "Invalid password" });
+  }
+
+  try {
+    const valid = await bcrypt.compare(password, passwordHash);
+
+    if (!valid) {
+      if (!attempts || now >= attempts.until) {
+        attempts = { count: 0, until: now + 15 * 60 * 1000 };
+      }
+      attempts.count++;
+      loginAttempts.set(ip, attempts);
+      return res.status(401).json({ error: "Wrong password" });
+    }
+
+    loginAttempts.delete(ip);
+
+    const token = crypto.randomBytes(32).toString("base64url");
+    await pool.query(
+      `INSERT INTO admin_sessions (token_hash, expires_at)
+       VALUES ($1, NOW() + INTERVAL '12 hours')`,
+      [hashSession(token)]
+    );
+
+    res.setHeader("Set-Cookie",
+      `${SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${SESSION_HOURS * 3600}`
+    );
+    res.json({ status: "ok", expiresInHours: SESSION_HOURS });
+  } catch (error) {
+    console.error("Login error:", error.message);
+    res.status(500).json({ error: "Login failed" });
+  }
+});
+
+app.get("/admin/me", adminSessionAuth, (req, res) => {
+  res.json({ authenticated: true });
+});
+
+app.post("/admin/logout", adminSessionAuth, async (req, res) => {
+  if (!sameOrigin(req)) {
+    return res.status(403).json({ error: "Invalid origin" });
+  }
+
+  try {
+    await pool.query(
+      "DELETE FROM admin_sessions WHERE token_hash = $1",
+      [req.adminSessionTokenHash]
+    );
+    res.setHeader("Set-Cookie",
+      `${SESSION_COOKIE}=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0`
+    );
+    res.json({ status: "logged out" });
+  } catch (error) {
+    console.error("Logout error:", error.message);
+    res.status(500).json({ error: "Logout failed" });
+  }
+});
+
 app.get("/", (req, res) => {
   res.json({
     service: "BatyrTaxi API",
