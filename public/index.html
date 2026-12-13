@@ -183,6 +183,27 @@ async function loadDrivers(){
       tag(d.blocked?"Бұғатталған":d.active?"Белсенді":"Өшірілген");
       tag(d.device_bound?"Құрылғы байланған":"Құрылғы байланбаған");
       item.appendChild(tags);
+
+      const blockBtn=document.createElement("button");
+      blockBtn.className="secondary";
+      blockBtn.style.marginTop="10px";
+      blockBtn.style.width="auto";
+      blockBtn.textContent=d.blocked?"Бұғаттан шығару":"Бұғаттау";
+      blockBtn.addEventListener("click",async()=>{
+        blockBtn.disabled=true;
+        try{
+          await api("/panel/drivers/"+encodeURIComponent(d.id)+"/block",{
+            method:"POST",
+            body:JSON.stringify({blocked:!d.blocked})
+          });
+          message(d.blocked?"Жүргізуші бұғаттан шығарылды.":"Жүргізуші бұғатталды.",true);
+          await loadDrivers();
+        }catch(err){
+          message(err.message);
+          blockBtn.disabled=false;
+        }
+      });
+      item.appendChild(blockBtn);
       list.appendChild(item);
     });
   }catch(err){$("drivers").textContent=err.message}

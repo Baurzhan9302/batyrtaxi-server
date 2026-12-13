@@ -253,6 +253,40 @@ app.post("/panel/drivers", adminSessionAuth, async (req, res) => {
   }
 });
 
+
+// Admin: block or unblock a driver
+app.post("/panel/drivers/:id/block", adminSessionAuth, async (req, res) => {
+  if (!sameOrigin(req)) {
+    return res.status(403).json({ error: "Invalid origin" });
+  }
+
+  const id = Number(req.params.id);
+  const { blocked } = req.body || {};
+
+  if (!Number.isSafeInteger(id) || id <= 0 ||
+      typeof blocked !== "boolean") {
+    return res.status(400).json({ error: "Invalid driver ID or blocked value" });
+  }
+
+  try {
+    const result = await pool.query(
+      `UPDATE drivers SET blocked = $1
+       WHERE id = $2
+       RETURNING id, driver_id, blocked`,
+      [blocked, id]
+    );
+
+    if (!result.rowCount) {
+      return res.status(404).json({ error: "Driver not found" });
+    }
+
+    res.json({ status: "updated", driver: result.rows[0] });
+  } catch (error) {
+    console.error("Driver block error:", error.message);
+    res.status(500).json({ error: "Could not update driver status" });
+  }
+});
+
 app.get("/", (req, res) => {
   res.json({
     service: "BatyrTaxi API",
