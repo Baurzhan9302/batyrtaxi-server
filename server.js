@@ -35,6 +35,25 @@ app.get("/db-check", async (req, res) => {
   }
 });
 
+
+app.get("/db-tables", async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT
+        to_regclass('public.drivers') IS NOT NULL AS drivers,
+        to_regclass('public.devices') IS NOT NULL AS devices,
+        to_regclass('public.subscriptions') IS NOT NULL AS subscriptions
+    `);
+    res.json({
+      status: "ok",
+      tables: result.rows[0]
+    });
+  } catch (error) {
+    console.error("Table check error:", error.message);
+    res.status(500).json({ status: "database error" });
+  }
+});
+
 async function start() {
   try {
     const schema = fs.readFileSync(
