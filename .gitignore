@@ -1,1 +1,8 @@
 node_modules/
+
+# Private session and local backups
+admin-cookies.txt
+*.backup
+server.js.before_*
+add_admin_login.py
+add_panel_routes.py

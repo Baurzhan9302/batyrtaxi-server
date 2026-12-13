@@ -7,6 +7,7 @@ const bcrypt = require("bcryptjs");
 
 const app = express();
 app.use(express.json({ limit: "10kb" }));
+app.use(express.static(path.join(__dirname, "public")));
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
@@ -163,6 +164,92 @@ app.post("/admin/logout", adminSessionAuth, async (req, res) => {
   } catch (error) {
     console.error("Logout error:", error.message);
     res.status(500).json({ error: "Logout failed" });
+  }
+});
+
+
+// Admin web panel: cookie-session protected API
+app.get("/panel/drivers", adminSessionAuth, async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT d.id, d.driver_id, d.active, d.blocked, d.created_at,
+        s.plan, s.starts_at, s.expires_at,
+        (s.expires_at > NOW()) AS subscription_valid,
+        (dv.id IS NOT NULL) AS device_bound
+      FROM drivers d
+      LEFT JOIN LATERAL (
+        SELECT plan, starts_at, expires_at
+        FROM subscriptions
+        WHERE driver_id = d.id
+        ORDER BY expires_at DESC
+        LIMIT 1
+      ) s ON TRUE
+      LEFT JOIN devices dv ON dv.driver_id = d.id
+      ORDER BY d.created_at DESC
+    `);
+    res.json({ drivers: result.rows });
+  } catch (error) {
+    console.error("Panel drivers error:", error.message);
+    res.status(500).json({ error: "Could not load drivers" });
+  }
+});
+
+app.post("/panel/drivers", adminSessionAuth, async (req, res) => {
+  if (!sameOrigin(req)) {
+    return res.status(403).json({ error: "Invalid origin" });
+  }
+
+  const { driverId, plan } = req.body || {};
+  if (typeof driverId !== "string" ||
+      !/^[A-Za-z0-9_-]{3,50}$/.test(driverId)) {
+    return res.status(400).json({ error: "Invalid driver ID" });
+  }
+
+  const plans = {
+    regular: { days: 15, price: 2000 },
+    premium: { days: 30, price: 4000 }
+  };
+  if (!Object.prototype.hasOwnProperty.call(plans, plan)) {
+    return res.status(400).json({ error: "Invalid plan" });
+  }
+
+  const password = crypto.randomBytes(9).toString("base64url");
+  const passwordHash = await bcrypt.hash(password, 12);
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+    const d = await client.query(
+      `INSERT INTO drivers (driver_id, password_hash)
+       VALUES ($1, $2) RETURNING id, driver_id, created_at`,
+      [driverId, passwordHash]
+    );
+    const sub = await client.query(
+      `INSERT INTO subscriptions (driver_id, plan, expires_at)
+       VALUES ($1, $2, NOW() + ($3 * INTERVAL '1 day'))
+       RETURNING starts_at, expires_at`,
+      [d.rows[0].id, plan, plans[plan].days]
+    );
+    await client.query("COMMIT");
+    res.status(201).json({
+      status: "created",
+      driverId: d.rows[0].driver_id,
+      temporaryPassword: password,
+      plan,
+      days: plans[plan].days,
+      priceKZT: plans[plan].price,
+      startsAt: sub.rows[0].starts_at,
+      expiresAt: sub.rows[0].expires_at
+    });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    if (error.code === "23505") {
+      return res.status(409).json({ error: "Driver ID already exists" });
+    }
+    console.error("Panel create error:", error.message);
+    res.status(500).json({ error: "Could not create driver" });
+  } finally {
+    client.release();
   }
 });
 

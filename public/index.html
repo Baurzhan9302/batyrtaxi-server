@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="kk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101827">
+<title>BatyrTAXI — Admin</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101827;color:#edf2f7;font-family:Arial,sans-serif}
+main{max-width:900px;margin:auto;padding:20px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:25px}
+h1{font-size:23px;margin:0}
+h2{font-size:19px;margin:0 0 16px}
+.card{background:#1b293b;border:1px solid #304158;border-radius:15px;padding:18px;margin-bottom:18px}
+input,select,button{width:100%;padding:13px;border-radius:9px;border:1px solid #40536b;background:#101d2d;color:white;font-size:16px;margin:7px 0}
+button{background:#16845b;border:0;font-weight:bold;cursor:pointer}
+button.secondary{background:#34465e}
+button:disabled{opacity:.5}
+.hidden{display:none}
+.muted{color:#a8b6c8;font-size:13px}
+#message{padding:12px;border-radius:8px;margin:12px 0;display:none;white-space:pre-wrap}
+.error{background:#542d36;color:#ffdce2}
+.success{background:#174b3b;color:#d5ffec}
+.driver{border-top:1px solid #35465c;padding:13px 0}
+.driver strong{font-size:16px}
+.tag{display:inline-block;background:#34465e;padding:5px 8px;border-radius:6px;font-size:12px;margin:5px 4px 0 0}
+.row{display:flex;gap:10px;align-items:center}
+.row button{width:auto;min-width:90px}
+@media(max-width:520px){main{padding:14px}.card{padding:15px}header{align-items:flex-start}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div>
+    <h1>BatyrTAXI</h1>
+    <div class="muted">Әкімші басқару панелі</div>
+  </div>
+  <button id="logout" class="secondary hidden" style="width:auto">Шығу</button>
+</header>
+
+<div id="message"></div>
+
+<section id="login" class="card hidden">
+  <h2>Әкімші кіруі</h2>
+  <form id="loginForm">
+    <input id="adminPassword" type="password" placeholder="Әкімші құпиясөзі" autocomplete="current-password" required>
+    <button type="submit">Кіру</button>
+  </form>
+</section>
+
+<section id="dashboard" class="hidden">
+  <div class="card">
+    <h2>Жаңа жүргізуші қосу</h2>
+    <form id="createForm">
+      <input id="driverId" placeholder="Жүргізуші ID" minlength="3" maxlength="50" pattern="[A-Za-z0-9_-]+" required>
+      <select id="plan">
+        <option value="regular">15 күн — 2 000 ₸</option>
+        <option value="premium">30 күн — 4 000 ₸</option>
+      </select>
+      <button type="submit">Аккаунт ашу</button>
+    </form>
+    <div id="newAccount" class="hidden">
+      <p>Жүргізуші: <strong id="newId"></strong></p>
+      <p>Уақытша пароль: <strong id="newPassword"></strong></p>
+      <button type="button" id="copyPassword" class="secondary">Парольді көшіру</button>
+      <p class="muted">Парольді жүргізушіге қауіпсіз түрде беріңіз. Кейін қайта көрсетілмейді.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h2>Жүргізушілер</h2>
+      <button id="refresh" class="secondary" style="width:auto">Жаңарту</button>
+    </div>
+    <div id="drivers" class="muted">Жүктелуде...</div>
+  </div>
+</section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+function message(text, ok=false){
+  const el=$("message");
+  el.textContent=text;
+  el.className=ok?"success":"error";
+  el.style.display="block";
+}
+function clearMessage(){
+  const el=$("message");
+  el.style.display="none";
+  el.className="";
+  el.textContent="";
+}
+async function api(url, options={}){
+  const response=await fetch(url,{
+    credentials:"same-origin",
+    ...options,
+    headers:{"Content-Type":"application/json",...(options.headers||{})}
+  });
+  let data={};
+  try{data=await response.json()}catch{}
+  if(!response.ok) throw new Error(data.error||"Сервер қатесі: "+response.status);
+  return data;
+}
+function showDashboard(){
+  $("login").classList.add("hidden");
+  $("dashboard").classList.remove("hidden");
+  $("logout").classList.remove("hidden");
+  loadDrivers();
+}
+function showLogin(){
+  $("dashboard").classList.add("hidden");
+  $("logout").classList.add("hidden");
+  $("login").classList.remove("hidden");
+}
+async function checkSession(){
+  try{
+    await api("/admin/me");
+    showDashboard();
+  }catch{showLogin()}
+}
+$("loginForm").addEventListener("submit",async e=>{
+  e.preventDefault();clearMessage();
+  try{
+    await api("/admin/login",{method:"POST",body:JSON.stringify({password:$("adminPassword").value})});
+    $("adminPassword").value="";
+    showDashboard();
+  }catch(err){message(err.message)}
+});
+$("logout").addEventListener("click",async()=>{
+  try{await api("/admin/logout",{method:"POST",body:"{}"})}catch{}
+  showLogin();message("Жүйеден шықтыңыз.",true);
+});
+$("createForm").addEventListener("submit",async e=>{
+  e.preventDefault();clearMessage();
+  const btn=e.submitter;btn.disabled=true;
+  $("newAccount").classList.add("hidden");
+  try{
+    const data=await api("/panel/drivers",{
+      method:"POST",
+      body:JSON.stringify({driverId:$("driverId").value.trim(),plan:$("plan").value})
+    });
+    $("newId").textContent=data.driverId;
+    $("newPassword").textContent=data.temporaryPassword;
+    $("newAccount").classList.remove("hidden");
+    $("driverId").value="";
+    message("Жүргізуші аккаунты сәтті ашылды.",true);
+    loadDrivers();
+  }catch(err){message(err.message)}
+  finally{btn.disabled=false}
+});
+$("copyPassword").addEventListener("click",async()=>{
+  try{
+    await navigator.clipboard.writeText($("newPassword").textContent);
+    message("Пароль көшірілді.",true);
+  }catch{message("Парольді қолмен көшіріңіз.")}
+});
+$("refresh").addEventListener("click",loadDrivers);
+async function loadDrivers(){
+  $("drivers").textContent="Жүктелуде...";
+  try{
+    const data=await api("/panel/drivers");
+    const list=$("drivers");
+    list.replaceChildren();
+    if(!data.drivers.length){list.textContent="Әзірге жүргізушілер жоқ.";return}
+    data.drivers.forEach(d=>{
+      const item=document.createElement("div");
+      item.className="driver";
+      const name=document.createElement("strong");
+      name.textContent=d.driver_id;
+      item.appendChild(name);
+      const details=document.createElement("div");
+      details.className="muted";
+      const expiry=d.expires_at?new Date(d.expires_at).toLocaleString("kk-KZ"):"Жазылым жоқ";
+      details.textContent="Аяқталуы: "+expiry;
+      item.appendChild(details);
+      const tags=document.createElement("div");
+      function tag(value){const t=document.createElement("span");t.className="tag";t.textContent=value;tags.appendChild(t)}
+      tag(d.plan==="premium"?"30 күндік":"15 күндік");
+      tag(d.subscription_valid?"Жазылым белсенді":"Мерзімі өткен");
+      tag(d.blocked?"Бұғатталған":d.active?"Белсенді":"Өшірілген");
+      tag(d.device_bound?"Құрылғы байланған":"Құрылғы байланбаған");
+      item.appendChild(tags);
+      list.appendChild(item);
+    });
+  }catch(err){$("drivers").textContent=err.message}
+}
+checkSession();
+</script>
+</body>
+</html>
