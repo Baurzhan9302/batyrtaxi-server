@@ -58,6 +58,7 @@ button:disabled{opacity:.5}
       <select id="plan">
         <option value="regular">15 күн — 2 000 ₸</option>
         <option value="premium">30 күн — 4 000 ₸</option>
+        <option value="vip">VIP — Мерзімсіз</option>
       </select>
       <button type="submit">Аккаунт ашу</button>
     </form>
@@ -173,12 +174,12 @@ async function loadDrivers(){
       item.appendChild(name);
       const details=document.createElement("div");
       details.className="muted";
-      const expiry=d.expires_at?new Date(d.expires_at).toLocaleString("kk-KZ"):"Жазылым жоқ";
+      const expiry=d.plan==="vip"?"Мерзімсіз":(d.expires_at?new Date(d.expires_at).toLocaleString("kk-KZ"):"Жазылым жоқ");
       details.textContent="Аяқталуы: "+expiry;
       item.appendChild(details);
       const tags=document.createElement("div");
       function tag(value){const t=document.createElement("span");t.className="tag";t.textContent=value;tags.appendChild(t)}
-      tag(d.plan==="premium"?"30 күндік":"15 күндік");
+      tag(d.plan==="vip"?"VIP / Мерзімсіз":(d.plan==="premium"?"30 күндік":"15 күндік"));
       tag(d.subscription_valid?"Жазылым белсенді":"Мерзімі өткен");
       tag(d.blocked?"Бұғатталған":d.active?"Белсенді":"Өшірілген");
       tag(d.device_bound?"Құрылғы байланған":"Құрылғы байланбаған");

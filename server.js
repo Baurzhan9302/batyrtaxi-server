@@ -250,16 +250,13 @@ app.post("/driver/login", async (req, res) => {
     }
 
     const sub = await client.query(
-      `SELECT plan, starts_at, expires_at FROM subscriptions
-       WHERE driver_id = $1 AND starts_at <= NOW() AND (expires_at IS NULL OR expires_at > NOW())
-       ORDER BY expires_at DESC LIMIT 1`,
+      `SELECT plan, starts_at, expires_at,
+         (expires_at IS NULL OR expires_at > NOW()) AS subscription_active
+       FROM subscriptions
+       WHERE driver_id = $1 AND starts_at <= NOW()
+       ORDER BY starts_at DESC, id DESC LIMIT 1`,
       [driver.id]
     );
-    if (!sub.rowCount) {
-      await client.query("ROLLBACK");
-      return res.status(403).json({ error: "Subscription expired or not active" });
-    }
-
     const bound = await client.query(
       "SELECT device_fingerprint FROM devices WHERE driver_id = $1 FOR UPDATE",
       [driver.id]
@@ -286,11 +283,12 @@ app.post("/driver/login", async (req, res) => {
     driverLoginAttempts.delete(ip);
     res.json({
       status: "ok",
+      active: sub.rowCount ? sub.rows[0].subscription_active : false,
       token,
       driverId: driver.driver_id,
-      plan: sub.rows[0].plan,
-      unlimited: sub.rows[0].plan === "vip",
-      expiresAt: sub.rows[0].expires_at,
+      plan: sub.rowCount ? sub.rows[0].plan : null,
+      unlimited: sub.rowCount && sub.rows[0].plan === "vip",
+      expiresAt: sub.rowCount ? sub.rows[0].expires_at : null,
       sessionExpiresInDays: DRIVER_SESSION_DAYS
     });
   } catch (error) {
@@ -308,12 +306,23 @@ app.post("/driver/login", async (req, res) => {
 app.get("/driver/status", driverSessionAuth, async (req, res) => {
   try {
     const sub = await pool.query(
-      `SELECT plan, expires_at FROM subscriptions
-       WHERE driver_id = $1 AND starts_at <= NOW() AND (expires_at IS NULL OR expires_at > NOW())
-       ORDER BY expires_at DESC LIMIT 1`,
+      `SELECT plan, expires_at,
+         (expires_at IS NULL OR expires_at > NOW()) AS subscription_active
+       FROM subscriptions
+       WHERE driver_id = $1 AND starts_at <= NOW()
+       ORDER BY starts_at DESC, id DESC LIMIT 1`,
       [req.driverSession.driver_id]
     );
-    if (!sub.rowCount) return res.status(403).json({ error: "Subscription expired" });
+    if (!sub.rowCount || !sub.rows[0].subscription_active) {
+      return res.json({
+        status: "subscription_expired",
+        active: false,
+        driverId: req.driverSession.login_id,
+        plan: null,
+        unlimited: false,
+        expiresAt: null
+      });
+    }
     res.json({
       status: "ok",
       active: true,
@@ -355,21 +364,20 @@ app.post("/panel/drivers/:id/unbind", adminSessionAuth, async (req, res) => {
   } finally { client.release(); }
 });
 
-
 // Admin web panel: cookie-session protected API
 app.get("/panel/drivers", adminSessionAuth, async (req, res) => {
   try {
     const result = await pool.query(`
       SELECT d.id, d.driver_id, d.active, d.blocked, d.created_at,
         s.plan, s.starts_at, s.expires_at,
-        (s.expires_at > NOW()) AS subscription_valid,
+        (s.id IS NOT NULL AND (s.expires_at IS NULL OR s.expires_at > NOW())) AS subscription_valid,
         (dv.id IS NOT NULL) AS device_bound
       FROM drivers d
       LEFT JOIN LATERAL (
-        SELECT plan, starts_at, expires_at
+        SELECT id, plan, starts_at, expires_at
         FROM subscriptions
         WHERE driver_id = d.id
-        ORDER BY expires_at DESC
+        ORDER BY starts_at DESC, id DESC
         LIMIT 1
       ) s ON TRUE
       LEFT JOIN devices dv ON dv.driver_id = d.id
@@ -389,13 +397,14 @@ app.post("/panel/drivers", adminSessionAuth, async (req, res) => {
 
   const { driverId, plan } = req.body || {};
   if (typeof driverId !== "string" ||
-      !/^[A-Za-z0-9_-]{3,50}$/.test(driverId)) {
+      !/^[A-Fa-f0-9]{16}$/.test(driverId)) {
     return res.status(400).json({ error: "Invalid driver ID" });
   }
 
   const plans = {
     regular: { days: 15, price: 2000 },
-    premium: { days: 30, price: 4000 }
+    premium: { days: 30, price: 4000 },
+    vip: { days: null, price: 0 }
   };
   if (!Object.prototype.hasOwnProperty.call(plans, plan)) {
     return res.status(400).json({ error: "Invalid plan" });
@@ -441,6 +450,98 @@ app.post("/panel/drivers", adminSessionAuth, async (req, res) => {
   }
 });
 
+
+
+// Admin: extend subscription by 15 or 30 days
+app.post("/panel/drivers/:id/extend", adminSessionAuth, async (req, res) => {
+  if (!sameOrigin(req)) return res.status(403).json({error:"Invalid origin"});
+  const id = Number(req.params.id);
+  const {days} = req.body || {};
+  if (!Number.isSafeInteger(id) || id <= 0 || ![15, 30].includes(days))
+    return res.status(400).json({error:"days must be 15 or 30"});
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const d = await client.query(
+      "SELECT id FROM drivers WHERE id=$1 FOR UPDATE", [id]);
+    if (!d.rowCount) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({error:"Driver not found"});
+    }
+
+    const old = await client.query(
+      `SELECT plan, expires_at FROM subscriptions
+       WHERE driver_id=$1 AND starts_at <= NOW()
+       ORDER BY starts_at DESC, id DESC LIMIT 1 FOR UPDATE`, [id]);
+
+    if (old.rowCount && old.rows[0].plan === "vip" &&
+        old.rows[0].expires_at === null) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({error:"Driver already has VIP"});
+    }
+
+    const result = await client.query(
+      `INSERT INTO subscriptions (driver_id, plan, starts_at, expires_at)
+       VALUES ($1, $2, NOW(),
+       GREATEST(NOW(), COALESCE($3::timestamptz, NOW()))
+         + ($4 * INTERVAL '1 day'))
+       RETURNING plan, starts_at, expires_at`,
+      [id, days === 15 ? "regular" : "premium",
+       old.rowCount ? old.rows[0].expires_at : null, days]);
+
+    await client.query("COMMIT");
+    return res.json({
+      status:"extended", driverId:id, days,
+      plan:result.rows[0].plan,
+      startsAt:result.rows[0].starts_at,
+      expiresAt:result.rows[0].expires_at
+    });
+  } catch (e) {
+    await client.query("ROLLBACK");
+    console.error("Extend error:", e.message);
+    return res.status(500).json({error:"Could not extend subscription"});
+  } finally {
+    client.release();
+  }
+});
+
+// Admin: grant unlimited VIP
+app.post("/panel/drivers/:id/vip", adminSessionAuth, async (req, res) => {
+  if (!sameOrigin(req)) return res.status(403).json({error:"Invalid origin"});
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0)
+    return res.status(400).json({error:"Invalid driver ID"});
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const d = await client.query(
+      "SELECT id FROM drivers WHERE id=$1 FOR UPDATE", [id]);
+    if (!d.rowCount) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({error:"Driver not found"});
+    }
+
+    const result = await client.query(
+      `INSERT INTO subscriptions (driver_id, plan, starts_at, expires_at)
+       VALUES ($1, 'vip', NOW(), NULL)
+       RETURNING starts_at`, [id]);
+
+    await client.query("COMMIT");
+    return res.json({
+      status:"vip_granted", driverId:id, plan:"vip",
+      unlimited:true, startsAt:result.rows[0].starts_at,
+      expiresAt:null
+    });
+  } catch (e) {
+    await client.query("ROLLBACK");
+    console.error("VIP error:", e.message);
+    return res.status(500).json({error:"Could not grant VIP"});
+  } finally {
+    client.release();
+  }
+});
 
 // Admin: block or unblock a driver
 app.post("/panel/drivers/:id/block", adminSessionAuth, async (req, res) => {
@@ -520,16 +621,17 @@ app.post("/admin/drivers", adminAuth, async (req, res) => {
 
   if (
     typeof driverId !== "string" ||
-    !/^[A-Za-z0-9_-]{3,50}$/.test(driverId)
+    !/^[A-Fa-f0-9]{16}$/.test(driverId)
   ) {
     return res.status(400).json({
-      error: "driverId must be 3-50 characters: letters, numbers, _ or -"
+      error: "driverId must be a 16-character Android ID"
     });
   }
 
   const plans = {
     regular: { days: 15, price: 2000 },
-    premium: { days: 30, price: 4000 }
+    premium: { days: 30, price: 4000 },
+    vip: { days: null, price: 0 }
   };
 
   if (!Object.prototype.hasOwnProperty.call(plans, plan)) {
