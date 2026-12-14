@@ -691,6 +691,83 @@ app.post("/admin/drivers", adminAuth, async (req, res) => {
   }
 });
 
+
+// ==========================================
+// BAURZHAN APP: API & DRIVER LOGIN
+// ==========================================
+app.get("/api/app/info", (req, res) => {
+  res.json({
+    appName: "BaurzHAN",
+    kaspiNumber: "+7 777 123 45 67",
+    kaspiOwner: "Бауыржан",
+    whatsapp: "https://wa.me",
+    telegram: "https://t.me",
+    plans: [
+      { id: "regular", name: "Стандарт (15 күн)", days: 15, price: 2000 },
+      { id: "premium", name: "Премиум (30 күн)", days: 30, price: 4000 }
+    ]
+  });
+});
+
+app.post("/api/driver/login", async (req, res) => {
+  const { driverId, password, deviceFingerprint } = req.body || {};
+    return res.status(400).json({ error: "Барлық өрістерді толтырыңыз" });
+  }
+
+  const client = await pool.connect();
+  try {
+    const driverRes = await client.query(
+      "SELECT id, driver_id, password_hash, active, blocked FROM drivers WHERE driver_id = $1",
+      [driverId.trim()]
+    );
+      return res.status(401).json({ error: "Логин немесе пароль қате" });
+    }
+
+    const driver = driverRes.rows[0];
+      return res.status(403).json({ error: "Аккаунт бұғатталған. Әкімшіге хабарласыңыз." });
+    }
+
+    const isMatch = await bcrypt.compare(password, driver.password_hash);
+      return res.status(401).json({ error: "Логин немесе пароль қате" });
+    }
+
+    const devRes = await client.query(
+      "SELECT device_fingerprint FROM devices WHERE driver_id = $1",
+      [driver.id]
+    );
+
+    if (devRes.rowCount === 0) {
+      await client.query(
+        "INSERT INTO devices (driver_id, device_fingerprint) VALUES ($1, $2)",
+        [driver.id, deviceFingerprint]
+      );
+    } else if (devRes.rows[0].device_fingerprint !== deviceFingerprint) {
+      return res.status(403).json({
+      });
+    }
+
+    const subRes = await client.query(
+      "SELECT plan, expires_at, (expires_at > NOW()) AS is_valid FROM subscriptions WHERE driver_id = $1 ORDER BY expires_at DESC LIMIT 1",
+      [driver.id]
+    );
+
+      return res.status(402).json({ error: "Жазылым мерзімі аяқталған", expired: true });
+    }
+
+    res.json({
+      status: "ok",
+      driverId: driver.driver_id,
+      plan: subRes.rows[0].plan,
+      expiresAt: subRes.rows[0].expires_at
+    });
+  } catch (err) {
+    console.error("Driver login error:", err.message);
+    res.status(500).json({ error: "Сервер қатесі" });
+  } finally {
+    client.release();
+  }
+});
+
 async function start() {
   try {
     const schema = fs.readFileSync(
