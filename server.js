@@ -36,6 +36,7 @@ function adminAuth(req, res, next) {
 const SESSION_COOKIE = "batyrtaxi_admin";
 const SESSION_HOURS = 12;
 const loginAttempts = new Map();
+const driverLoginAttempts = new Map();
 
 function getCookie(req, name) {
   const header = req.headers.cookie || "";
@@ -165,6 +166,193 @@ app.post("/admin/logout", adminSessionAuth, async (req, res) => {
     console.error("Logout error:", error.message);
     res.status(500).json({ error: "Logout failed" });
   }
+});
+
+
+// Driver app authentication: Android ID is the driver's login ID and device fingerprint.
+const DRIVER_SESSION_DAYS = 30;
+
+function getBearerToken(req) {
+  const value = req.get("authorization") || "";
+  const match = /^Bearer ([A-Za-z0-9_-]{40,100})$/.exec(value);
+  return match ? match[1] : "";
+}
+
+async function driverSessionAuth(req, res, next) {
+  const token = getBearerToken(req);
+  if (!token) return res.status(401).json({ error: "Unauthorized" });
+  try {
+    const result = await pool.query(
+      `SELECT ds.driver_id, ds.device_fingerprint, d.driver_id AS login_id,
+              d.active, d.blocked
+       FROM driver_sessions ds
+       JOIN drivers d ON d.id = ds.driver_id
+       WHERE ds.token_hash = $1 AND ds.expires_at > NOW()`,
+      [crypto.createHash("sha256").update(token).digest("hex")]
+    );
+    if (!result.rowCount) return res.status(401).json({ error: "Session expired" });
+    const row = result.rows[0];
+    if (!row.active || row.blocked) return res.status(403).json({ error: "Account unavailable" });
+    const device = await pool.query(
+      "SELECT device_fingerprint FROM devices WHERE driver_id = $1",
+      [row.driver_id]
+    );
+    if (!device.rowCount || device.rows[0].device_fingerprint !== row.device_fingerprint) {
+      return res.status(403).json({ error: "Device binding mismatch" });
+    }
+    req.driverSession = row;
+    next();
+  } catch (error) {
+    console.error("Driver session error:", error.message);
+    res.status(500).json({ error: "Session check failed" });
+  }
+}
+
+app.post("/driver/login", async (req, res) => {
+  const body = req.body || {};
+  const androidId = body.androidId;
+  const password = body.password;
+  if (typeof androidId !== "string" || !/^[A-Fa-f0-9]{16}$/.test(androidId) ||
+      typeof password !== "string" || password.length < 1 || password.length > 200) {
+    return res.status(400).json({ error: "Invalid Android ID or password" });
+  }
+
+  const ip = req.ip || "unknown";
+  const now = Date.now();
+  let attempts = driverLoginAttempts.get(ip);
+  if (attempts && now < attempts.until && attempts.count >= 8) {
+    return res.status(429).json({ error: "Too many attempts. Try again later." });
+  }
+  if (!attempts || now >= attempts.until) attempts = { count: 0, until: now + 15 * 60 * 1000 };
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const found = await client.query(
+      "SELECT id, driver_id, password_hash, active, blocked FROM drivers WHERE driver_id = $1 FOR UPDATE",
+      [androidId]
+    );
+    if (!found.rowCount) {
+      await client.query("ROLLBACK");
+      attempts.count++; driverLoginAttempts.set(ip, attempts);
+      return res.status(401).json({ error: "Invalid Android ID or password" });
+    }
+    const driver = found.rows[0];
+    const passwordOk = await bcrypt.compare(password, driver.password_hash);
+    if (!passwordOk) {
+      await client.query("ROLLBACK");
+      attempts.count++; driverLoginAttempts.set(ip, attempts);
+      return res.status(401).json({ error: "Invalid Android ID or password" });
+    }
+    if (!driver.active || driver.blocked) {
+      await client.query("ROLLBACK");
+      return res.status(403).json({ error: "Account is inactive or blocked" });
+    }
+
+    const sub = await client.query(
+      `SELECT plan, starts_at, expires_at FROM subscriptions
+       WHERE driver_id = $1 AND starts_at <= NOW() AND (expires_at IS NULL OR expires_at > NOW())
+       ORDER BY expires_at DESC LIMIT 1`,
+      [driver.id]
+    );
+    if (!sub.rowCount) {
+      await client.query("ROLLBACK");
+      return res.status(403).json({ error: "Subscription expired or not active" });
+    }
+
+    const bound = await client.query(
+      "SELECT device_fingerprint FROM devices WHERE driver_id = $1 FOR UPDATE",
+      [driver.id]
+    );
+    if (bound.rowCount && bound.rows[0].device_fingerprint !== androidId) {
+      await client.query("ROLLBACK");
+      return res.status(403).json({ error: "This account is bound to another device" });
+    }
+    if (!bound.rowCount) {
+      await client.query(
+        "INSERT INTO devices (driver_id, device_fingerprint) VALUES ($1, $2)",
+        [driver.id, androidId]
+      );
+    }
+
+    const token = crypto.randomBytes(32).toString("base64url");
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    await client.query(
+      `INSERT INTO driver_sessions (driver_id, device_fingerprint, token_hash, expires_at)
+       VALUES ($1, $2, $3, NOW() + ($4 * INTERVAL '1 day'))`,
+      [driver.id, androidId, tokenHash, DRIVER_SESSION_DAYS]
+    );
+    await client.query("COMMIT");
+    driverLoginAttempts.delete(ip);
+    res.json({
+      status: "ok",
+      token,
+      driverId: driver.driver_id,
+      plan: sub.rows[0].plan,
+      unlimited: sub.rows[0].plan === "vip",
+      expiresAt: sub.rows[0].expires_at,
+      sessionExpiresInDays: DRIVER_SESSION_DAYS
+    });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    if (error.code === "23505") {
+      return res.status(403).json({ error: "This device is already linked to another account" });
+    }
+    console.error("Driver login error:", error.message);
+    res.status(500).json({ error: "Login failed" });
+  } finally {
+    client.release();
+  }
+});
+
+app.get("/driver/status", driverSessionAuth, async (req, res) => {
+  try {
+    const sub = await pool.query(
+      `SELECT plan, expires_at FROM subscriptions
+       WHERE driver_id = $1 AND starts_at <= NOW() AND (expires_at IS NULL OR expires_at > NOW())
+       ORDER BY expires_at DESC LIMIT 1`,
+      [req.driverSession.driver_id]
+    );
+    if (!sub.rowCount) return res.status(403).json({ error: "Subscription expired" });
+    res.json({
+      status: "ok",
+      active: true,
+      driverId: req.driverSession.login_id,
+      plan: sub.rows[0].plan,
+      unlimited: sub.rows[0].plan === "vip",
+      expiresAt: sub.rows[0].expires_at
+    });
+  } catch (error) {
+    console.error("Driver status error:", error.message);
+    res.status(500).json({ error: "Could not check driver status" });
+  }
+});
+
+
+
+// Admin: unbind driver device and revoke all driver sessions
+app.post("/panel/drivers/:id/unbind", adminSessionAuth, async (req, res) => {
+  if (!sameOrigin(req)) return res.status(403).json({error:"Invalid origin"});
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0)
+    return res.status(400).json({error:"Invalid driver ID"});
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const d = await client.query("SELECT id FROM drivers WHERE id=$1 FOR UPDATE",[id]);
+    if (!d.rowCount) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({error:"Driver not found"});
+    }
+    await client.query("DELETE FROM driver_sessions WHERE driver_id=$1",[id]);
+    await client.query("DELETE FROM devices WHERE driver_id=$1",[id]);
+    await client.query("COMMIT");
+    res.json({status:"unbound"});
+  } catch(e) {
+    await client.query("ROLLBACK");
+    console.error("Unbind error:",e.message);
+    res.status(500).json({error:"Could not unbind device"});
+  } finally { client.release(); }
 });
 
 
