@@ -10,4 +10,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Ping Render Server
-        run: curl -s -o /dev/null -w "%{http_code}" https://onrender.com
+        run: curl -s -o /dev/null -w "%{http_code}" https://er.onrender.com
