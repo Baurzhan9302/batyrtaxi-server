@@ -495,10 +495,10 @@ app.post("/panel/drivers/:id/extend", adminSessionAuth, async (req, res) => {
       [id, days === 15 ? "regular" : "premium",
        old.rowCount ? old.rows[0].expires_at : null, days]);
 
-    const dRow = await client.query("SELECT driver_id FROM drivers WHERE id=$1", [id]);
-    if (dRow.rowCount) {
+    const dExtRow = await client.query("SELECT driver_id FROM drivers WHERE id=$1", [id]);
+    if (dExtRow.rowCount) {
       const pCode = days === 30 ? "30D" : "15D";
-      const newPass = crypto.createHash("sha256").update(`${dRow.rows[0].driver_id.trim().toLowerCase()}:${pCode}:BAUKAX_PRO_2026`).digest("hex").slice(0, 6).toUpperCase();
+      const newPass = crypto.createHash("sha256").update(`${dExtRow.rows[0].driver_id.trim().toLowerCase()}:${pCode}:BAUKAX_PRO_2026`).digest("hex").slice(0, 6).toUpperCase();
       const newHash = await bcrypt.hash(newPass, 10);
       await client.query("UPDATE drivers SET password_hash=$1 WHERE id=$2", [newHash, id]);
     }
@@ -546,7 +546,6 @@ app.post("/panel/drivers/:id/vip", adminSessionAuth, async (req, res) => {
       const vipHash = await bcrypt.hash(vipPass, 10);
       await client.query("UPDATE drivers SET password_hash=$1 WHERE id=$2", [vipHash, id]);
     }
-    await client.query("COMMIT");
     return res.json({
       status:"vip_granted", driverId:id, plan:"vip",
       unlimited:true, startsAt:result.rows[0].starts_at,
@@ -614,6 +613,26 @@ app.post("/panel/drivers/:id/delete", adminSessionAuth, async (req, res) => {
   } finally {
     client.release();
   }
+});
+
+app.post("/panel/drivers/:id/delete", adminSessionAuth, async (req, res) => {
+  if (!sameOrigin(req)) return res.status(403).json({ error: "Invalid origin" });
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid driver ID" });
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("DELETE FROM devices WHERE driver_id = $1", [id]);
+    await client.query("DELETE FROM subscriptions WHERE driver_id = $1", [id]);
+    await client.query("DELETE FROM driver_sessions WHERE driver_id = $1", [id]).catch(() => {});
+    const r = await client.query("DELETE FROM drivers WHERE id = $1 RETURNING id", [id]);
+    await client.query("COMMIT");
+    if (!r.rowCount) return res.status(404).json({ error: "Driver not found" });
+    res.json({ status: "deleted" });
+  } catch (e) {
+    await client.query("ROLLBACK");
+    res.status(500).json({ error: "Өшіру қатесі" });
+  } finally { client.release(); }
 });
 
 app.get("/", (req, res) => {
