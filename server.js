@@ -194,7 +194,7 @@ async function driverSessionAuth(req, res, next) {
     const row = result.rows[0];
     if (!row.active || row.blocked) return res.status(403).json({ error: "Account unavailable" });
     const device = await pool.query(
-      "SELECT device_fingerprint FROM devices WHERE LOWER(driver_id) = LOWER($1)",
+      "SELECT device_fingerprint FROM devices WHERE driver_id = $1",
       [row.driver_id]
     );
     if (!device.rowCount || device.rows[0].device_fingerprint !== row.device_fingerprint) {
@@ -258,7 +258,7 @@ app.post("/driver/login", async (req, res) => {
       [driver.id]
     );
     const bound = await client.query(
-      "SELECT device_fingerprint FROM devices WHERE LOWER(driver_id) = LOWER($1) FOR UPDATE",
+      "SELECT device_fingerprint FROM devices WHERE driver_id = $1 FOR UPDATE",
       [driver.id]
     );
     if (bound.rowCount && bound.rows[0].device_fingerprint !== androidId) {
@@ -601,9 +601,16 @@ app.post("/panel/drivers/:id/delete", adminSessionAuth, async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    await client.query("DELETE FROM devices WHERE LOWER(driver_id) = LOWER($1)", [id]);
-    await client.query("DELETE FROM subscriptions WHERE LOWER(driver_id) = LOWER($1)", [id]);
-    await client.query("DELETE FROM driver_sessions WHERE LOWER(driver_id) = LOWER($1)", [id]).catch(() => {});
+    const fks = await client.query(`
+      SELECT tc.table_name, kcu.column_name
+      FROM information_schema.table_constraints tc
+      JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name
+      JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name = tc.constraint_name
+      WHERE tc.constraint_type = 'FOREIGN KEY' AND ccu.table_name = 'drivers'
+    `);
+    for (const fk of fks.rows) {
+      await client.query(`DELETE FROM "${fk.table_name}" WHERE "${fk.column_name}" = $1`, [id]);
+    }
     const r = await client.query("DELETE FROM drivers WHERE id = $1 RETURNING id", [id]);
     await client.query("COMMIT");
     if (!r.rowCount) return res.status(404).json({ error: "Driver not found" });
@@ -623,8 +630,8 @@ app.post("/panel/drivers/:id/delete", adminSessionAuth, async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    await client.query("DELETE FROM devices WHERE LOWER(driver_id) = LOWER($1)", [id]);
-    await client.query("DELETE FROM subscriptions WHERE LOWER(driver_id) = LOWER($1)", [id]);
+    await client.query("DELETE FROM devices WHERE driver_id = $1", [id]);
+    await client.query("DELETE FROM subscriptions WHERE driver_id = $1", [id]);
     await client.query("DELETE FROM driver_sessions WHERE LOWER(driver_id) = LOWER($1)", [id]).catch(() => {});
     const r = await client.query("DELETE FROM drivers WHERE id = $1 RETURNING id", [id]);
     await client.query("COMMIT");
@@ -797,7 +804,7 @@ app.post("/api/driver/login", async (req, res) => {
     }
 
     const devRes = await client.query(
-      "SELECT device_fingerprint FROM devices WHERE LOWER(driver_id) = LOWER($1)",
+      "SELECT device_fingerprint FROM devices WHERE driver_id = $1",
       [driver.id]
     );
 
@@ -813,7 +820,7 @@ app.post("/api/driver/login", async (req, res) => {
     }
 
     const subRes = await client.query(
-      "SELECT plan, expires_at, (expires_at > NOW()) AS is_valid FROM subscriptions WHERE LOWER(driver_id) = LOWER($1) ORDER BY expires_at DESC LIMIT 1",
+      "SELECT plan, expires_at, (expires_at IS NULL OR expires_at > NOW()) AS is_valid FROM subscriptions WHERE driver_id = $1 ORDER BY expires_at DESC LIMIT 1",
       [driver.id]
     );
 
