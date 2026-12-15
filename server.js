@@ -711,6 +711,7 @@ app.get("/api/app/info", (req, res) => {
 
 app.post("/api/driver/login", async (req, res) => {
   const { driverId, password, deviceFingerprint } = req.body || {};
+  if (!driverId || !password || !deviceFingerprint) {
     return res.status(400).json({ error: "Барлық өрістерді толтырыңыз" });
   }
 
@@ -720,14 +721,17 @@ app.post("/api/driver/login", async (req, res) => {
       "SELECT id, driver_id, password_hash, active, blocked FROM drivers WHERE driver_id = $1",
       [driverId.trim()]
     );
+    if (driverRes.rowCount === 0) {
       return res.status(401).json({ error: "Логин немесе пароль қате" });
     }
 
     const driver = driverRes.rows[0];
+    if (driver.blocked || !driver.active) {
       return res.status(403).json({ error: "Аккаунт бұғатталған. Әкімшіге хабарласыңыз." });
     }
 
     const isMatch = await bcrypt.compare(password, driver.password_hash);
+    if (!isMatch) {
       return res.status(401).json({ error: "Логин немесе пароль қате" });
     }
 
@@ -743,6 +747,7 @@ app.post("/api/driver/login", async (req, res) => {
       );
     } else if (devRes.rows[0].device_fingerprint !== deviceFingerprint) {
       return res.status(403).json({
+        error: "Бұл аккаунт басқа құрылғыға байланған!"
       });
     }
 
@@ -751,6 +756,7 @@ app.post("/api/driver/login", async (req, res) => {
       [driver.id]
     );
 
+    if (subRes.rowCount === 0 || !subRes.rows[0].is_valid) {
       return res.status(402).json({ error: "Жазылым мерзімі аяқталған", expired: true });
     }
 
