@@ -194,7 +194,7 @@ async function driverSessionAuth(req, res, next) {
     const row = result.rows[0];
     if (!row.active || row.blocked) return res.status(403).json({ error: "Account unavailable" });
     const device = await pool.query(
-      "SELECT device_fingerprint FROM devices WHERE driver_id = $1",
+      "SELECT device_fingerprint FROM devices WHERE LOWER(driver_id) = LOWER($1)",
       [row.driver_id]
     );
     if (!device.rowCount || device.rows[0].device_fingerprint !== row.device_fingerprint) {
@@ -229,7 +229,7 @@ app.post("/driver/login", async (req, res) => {
   try {
     await client.query("BEGIN");
     const found = await client.query(
-      "SELECT id, driver_id, password_hash, active, blocked FROM drivers WHERE driver_id = $1 FOR UPDATE",
+      "SELECT id, driver_id, password_hash, active, blocked FROM drivers WHERE LOWER(driver_id) = LOWER($1) FOR UPDATE",
       [androidId]
     );
     if (!found.rowCount) {
@@ -253,12 +253,12 @@ app.post("/driver/login", async (req, res) => {
       `SELECT plan, starts_at, expires_at,
          (expires_at IS NULL OR expires_at > NOW()) AS subscription_active
        FROM subscriptions
-       WHERE driver_id = $1 AND starts_at <= NOW()
+       WHERE LOWER(driver_id) = LOWER($1) AND starts_at <= NOW()
        ORDER BY starts_at DESC, id DESC LIMIT 1`,
       [driver.id]
     );
     const bound = await client.query(
-      "SELECT device_fingerprint FROM devices WHERE driver_id = $1 FOR UPDATE",
+      "SELECT device_fingerprint FROM devices WHERE LOWER(driver_id) = LOWER($1) FOR UPDATE",
       [driver.id]
     );
     if (bound.rowCount && bound.rows[0].device_fingerprint !== androidId) {
@@ -309,7 +309,7 @@ app.get("/driver/status", driverSessionAuth, async (req, res) => {
       `SELECT plan, expires_at,
          (expires_at IS NULL OR expires_at > NOW()) AS subscription_active
        FROM subscriptions
-       WHERE driver_id = $1 AND starts_at <= NOW()
+       WHERE LOWER(driver_id) = LOWER($1) AND starts_at <= NOW()
        ORDER BY starts_at DESC, id DESC LIMIT 1`,
       [req.driverSession.driver_id]
     );
@@ -601,9 +601,9 @@ app.post("/panel/drivers/:id/delete", adminSessionAuth, async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    await client.query("DELETE FROM devices WHERE driver_id = $1", [id]);
-    await client.query("DELETE FROM subscriptions WHERE driver_id = $1", [id]);
-    await client.query("DELETE FROM driver_sessions WHERE driver_id = $1", [id]).catch(() => {});
+    await client.query("DELETE FROM devices WHERE LOWER(driver_id) = LOWER($1)", [id]);
+    await client.query("DELETE FROM subscriptions WHERE LOWER(driver_id) = LOWER($1)", [id]);
+    await client.query("DELETE FROM driver_sessions WHERE LOWER(driver_id) = LOWER($1)", [id]).catch(() => {});
     const r = await client.query("DELETE FROM drivers WHERE id = $1 RETURNING id", [id]);
     await client.query("COMMIT");
     if (!r.rowCount) return res.status(404).json({ error: "Driver not found" });
@@ -623,9 +623,9 @@ app.post("/panel/drivers/:id/delete", adminSessionAuth, async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    await client.query("DELETE FROM devices WHERE driver_id = $1", [id]);
-    await client.query("DELETE FROM subscriptions WHERE driver_id = $1", [id]);
-    await client.query("DELETE FROM driver_sessions WHERE driver_id = $1", [id]).catch(() => {});
+    await client.query("DELETE FROM devices WHERE LOWER(driver_id) = LOWER($1)", [id]);
+    await client.query("DELETE FROM subscriptions WHERE LOWER(driver_id) = LOWER($1)", [id]);
+    await client.query("DELETE FROM driver_sessions WHERE LOWER(driver_id) = LOWER($1)", [id]).catch(() => {});
     const r = await client.query("DELETE FROM drivers WHERE id = $1 RETURNING id", [id]);
     await client.query("COMMIT");
     if (!r.rowCount) return res.status(404).json({ error: "Driver not found" });
@@ -779,7 +779,7 @@ app.post("/api/driver/login", async (req, res) => {
   const client = await pool.connect();
   try {
     const driverRes = await client.query(
-      "SELECT id, driver_id, password_hash, active, blocked FROM drivers WHERE driver_id = $1",
+      "SELECT id, driver_id, password_hash, active, blocked FROM drivers WHERE LOWER(driver_id) = LOWER($1)",
       [driverId.trim()]
     );
     if (driverRes.rowCount === 0) {
@@ -797,7 +797,7 @@ app.post("/api/driver/login", async (req, res) => {
     }
 
     const devRes = await client.query(
-      "SELECT device_fingerprint FROM devices WHERE driver_id = $1",
+      "SELECT device_fingerprint FROM devices WHERE LOWER(driver_id) = LOWER($1)",
       [driver.id]
     );
 
@@ -813,7 +813,7 @@ app.post("/api/driver/login", async (req, res) => {
     }
 
     const subRes = await client.query(
-      "SELECT plan, expires_at, (expires_at > NOW()) AS is_valid FROM subscriptions WHERE driver_id = $1 ORDER BY expires_at DESC LIMIT 1",
+      "SELECT plan, expires_at, (expires_at > NOW()) AS is_valid FROM subscriptions WHERE LOWER(driver_id) = LOWER($1) ORDER BY expires_at DESC LIMIT 1",
       [driver.id]
     );
 
