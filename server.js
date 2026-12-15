@@ -368,7 +368,7 @@ app.post("/panel/drivers/:id/unbind", adminSessionAuth, async (req, res) => {
 app.get("/panel/drivers", adminSessionAuth, async (req, res) => {
   try {
     const result = await pool.query(`
-      SELECT d.id, d.driver_id, d.active, d.blocked, d.created_at,
+      SELECT d.id, d.driver_id, d.note, d.active, d.blocked, d.created_at,
         s.plan, s.starts_at, s.expires_at,
         (s.id IS NOT NULL AND (s.expires_at IS NULL OR s.expires_at > NOW())) AS subscription_valid,
         (dv.id IS NOT NULL) AS device_bound
@@ -400,7 +400,7 @@ app.post("/panel/drivers", adminSessionAuth, async (req, res) => {
     return res.status(403).json({ error: "Invalid origin" });
   }
 
-  const { driverId, plan } = req.body || {};
+  const { driverId, plan, note } = req.body || {};
   if (typeof driverId !== "string" ||
       !/^[A-Fa-f0-9]{16}$/.test(driverId)) {
     return res.status(400).json({ error: "Invalid driver ID" });
@@ -841,6 +841,7 @@ async function start() {
     );
 
     await pool.query(schema);
+    await pool.query("ALTER TABLE drivers ADD COLUMN IF NOT EXISTS note TEXT DEFAULT ''");
     console.log("BatyrTaxi database tables are ready.");
 
     const PORT = process.env.PORT || 3000;

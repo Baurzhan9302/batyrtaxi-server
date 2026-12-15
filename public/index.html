@@ -54,7 +54,8 @@ button:disabled{opacity:.5}
   <div class="card">
     <h2>Жаңа жүргізуші қосу</h2>
     <form id="createForm">
-      <input id="driverId" placeholder="Жүргізуші ID" minlength="3" maxlength="50" pattern="[A-Za-z0-9_-]+" required>
+      <input id="driverNote" placeholder="Көлік нөмірі немесе есімі (мысалы: 801ajv)" style="margin-bottom:8px" />
+        <input id="driverId" placeholder="Жүргізуші ID" minlength="3" maxlength="50" pattern="[A-Za-z0-9_-]+" required>
       <select id="plan">
         <option value="regular">15 күн — 2 000 ₸</option>
         <option value="premium">30 күн — 4 000 ₸</option>
@@ -141,12 +142,12 @@ $("createForm").addEventListener("submit",async e=>{
   try{
     const data=await api("/panel/drivers",{
       method:"POST",
-      body:JSON.stringify({driverId:$("driverId").value.trim(),plan:$("plan").value})
+      body:JSON.stringify({driverId:$("driverId").value.trim(),note:$("driverNote").value.trim(),plan:$("plan").value})
     });
     $("newId").textContent=data.driverId;
     $("newPassword").textContent=data.temporaryPassword;
     $("newAccount").classList.remove("hidden");
-    $("driverId").value="";
+    $("driverId").value="";$("driverNote").value="";
     message("Жүргізуші аккаунты сәтті ашылды.",true);
     loadDrivers();
   }catch(err){message(err.message)}
@@ -168,7 +169,7 @@ async function loadDrivers(){
     if(!data.drivers.length){list.textContent="Әзірге жүргізушілер жоқ.";return}
     data.drivers.forEach(d=>{
       const item=document.createElement("div"); item.className="driver";
-      const name=document.createElement("strong"); name.textContent=d.driver_id; item.appendChild(name);
+      const name=document.createElement("strong"); name.textContent=(d.note ? "🚗 " + d.note + " — " : "") + d.driver_id; item.appendChild(name);
       const passRow=document.createElement("div"); passRow.style.cssText="margin:6px 0;font-weight:bold;color:#38bdf8";
       passRow.textContent="🔑 Пароль: "+(d.generated_password||"—"); item.appendChild(passRow);
       const details=document.createElement("div"); details.className="muted";
@@ -193,6 +194,12 @@ async function loadDrivers(){
       item.appendChild(actions); list.appendChild(item);
     });
   }catch(err){$("drivers").textContent=err.message}
+}
+function filterDrivers(){
+  const q=($("searchDriver").value||"").toLowerCase().trim();
+  document.querySelectorAll("#drivers .driver").forEach(el=>{
+    el.style.display=el.textContent.toLowerCase().includes(q)?"":"none";
+  });
 }
 checkSession();
 </script>
