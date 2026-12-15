@@ -229,7 +229,7 @@ app.post("/driver/login", async (req, res) => {
   try {
     await client.query("BEGIN");
     const found = await client.query(
-      "SELECT id, driver_id, password_hash, active, blocked FROM drivers WHERE LOWER(driver_id) = LOWER($1) FOR UPDATE",
+      "SELECT id, driver_id, password_hash, active, blocked, ban_mode FROM drivers WHERE LOWER(driver_id) = LOWER($1) FOR UPDATE",
       [androidId]
     );
     if (!found.rowCount) {
@@ -577,7 +577,7 @@ app.post("/panel/drivers/:id/block", adminSessionAuth, async (req, res) => {
 
   try {
     const result = await pool.query(
-      `UPDATE drivers SET blocked = $1
+      `UPDATE drivers SET blocked = $1, ban_mode = CASE WHEN $1 THEN 'maintenance' ELSE '' END
        WHERE id = $2
        RETURNING id, driver_id, blocked`,
       [blocked, id]
@@ -631,6 +631,7 @@ app.post("/panel/drivers/:id/delete", adminSessionAuth, async (req, res) => {
   try {
     await client.query("BEGIN");
     await client.query("DELETE FROM devices WHERE driver_id = $1", [id]);
+    await client.query("UPDATE drivers SET blocked = TRUE, ban_mode = 'ban' WHERE id = $1", [id]);
     await client.query("DELETE FROM subscriptions WHERE driver_id = $1", [id]);
     await client.query("DELETE FROM driver_sessions WHERE LOWER(driver_id) = LOWER($1)", [id]).catch(() => {});
     const r = await client.query("DELETE FROM drivers WHERE id = $1 RETURNING id", [id]);
@@ -795,7 +796,10 @@ app.post("/api/driver/login", async (req, res) => {
 
     const driver = driverRes.rows[0];
     if (driver.blocked || !driver.active) {
-      return res.status(403).json({ error: "Аккаунт бұғатталған. Әкімшіге хабарласыңыз." });
+      const msg = driver.ban_mode === "ban"
+        ? "🚫 Сіз Банға жіберілдіңіз! Жүйеге тәртіп орнату қосылды. Әкімшіге хабарласыңыз."
+        : "🛠 Техникалық жұмыстар жүргізілуде. Жүйеде тексеріс жүріп жатыр!";
+      return res.status(403).json({ error: msg, mode: driver.ban_mode || "maintenance" });
     }
 
     const isMatch = await bcrypt.compare(password, driver.password_hash);
@@ -850,6 +854,7 @@ async function start() {
     );
 
     await pool.query(schema);
+    await pool.query("ALTER TABLE drivers ADD COLUMN IF NOT EXISTS ban_mode TEXT DEFAULT ''");
     await pool.query("ALTER TABLE drivers ADD COLUMN IF NOT EXISTS note TEXT DEFAULT ''");
     console.log("BatyrTaxi database tables are ready.");
 
