@@ -172,11 +172,20 @@ async function loadDrivers(){
       const name=document.createElement("strong");
       name.textContent=d.driver_id;
       item.appendChild(name);
+
+      const passRow=document.createElement("div");
+      passRow.style.margin="6px 0";
+      passRow.style.fontWeight="bold";
+      passRow.style.color="#38bdf8";
+      passRow.textContent="🔑 Пароль: "+(d.generated_password||"—");
+      item.appendChild(passRow);
+
       const details=document.createElement("div");
       details.className="muted";
       const expiry=d.plan==="vip"?"Мерзімсіз":(d.expires_at?new Date(d.expires_at).toLocaleString("kk-KZ"):"Жазылым жоқ");
       details.textContent="Аяқталуы: "+expiry;
       item.appendChild(details);
+
       const tags=document.createElement("div");
       function tag(value){const t=document.createElement("span");t.className="tag";t.textContent=value;tags.appendChild(t)}
       tag(d.plan==="vip"?"VIP / Мерзімсіз":(d.plan==="premium"?"30 күндік":"15 күндік"));
@@ -185,26 +194,69 @@ async function loadDrivers(){
       tag(d.device_bound?"Құрылғы байланған":"Құрылғы байланбаған");
       item.appendChild(tags);
 
-      const blockBtn=document.createElement("button");
-      blockBtn.className="secondary";
-      blockBtn.style.marginTop="10px";
-      blockBtn.style.width="auto";
-      blockBtn.textContent=d.blocked?"Бұғаттан шығару":"Бұғаттау";
-      blockBtn.addEventListener("click",async()=>{
-        blockBtn.disabled=true;
-        try{
-          await api("/panel/drivers/"+encodeURIComponent(d.id)+"/block",{
-            method:"POST",
-            body:JSON.stringify({blocked:!d.blocked})
-          });
-          message(d.blocked?"Жүргізуші бұғаттан шығарылды.":"Жүргізуші бұғатталды.",true);
-          await loadDrivers();
-        }catch(err){
-          message(err.message);
-          blockBtn.disabled=false;
-        }
+      const actions=document.createElement("div");
+      actions.style.display="flex";
+      actions.style.flexWrap="wrap";
+      actions.style.gap="6px";
+      actions.style.marginTop="10px";
+
+      function makeBtn(label, bg, fn){
+        const b=document.createElement("button");
+        b.className="secondary";
+        b.style.width="auto";
+        b.style.padding="6px 10px";
+        b.style.fontSize="12px";
+        if(bg) b.style.background=bg;
+        b.textContent=label;
+        b.addEventListener("click",async()=>{b.disabled=true;try{await fn()}catch(e){message(e.message);b.disabled=false}});
+        actions.appendChild(b);
+      }
+
+      makeBtn("📋 Көшіру", "#0284c7", async()=>{
+        await navigator.clipboard.writeText(d.generated_password||"");
+        message("Пароль көшірілді: "+d.generated_password, true);
       });
-      item.appendChild(blockBtn);
+
+      makeBtn("+15 күн", "#15803d", async()=>{
+        await api("/panel/drivers/"+encodeURIComponent(d.id)+"/extend",{method:"POST",body:JSON.stringify({days:15})});
+        message("Мерзім 15 күнге ұзартылды!", true);
+        await loadDrivers();
+      });
+
+      makeBtn("+30 күн", "#166534", async()=>{
+        await api("/panel/drivers/"+encodeURIComponent(d.id)+"/extend",{method:"POST",body:JSON.stringify({days:30})});
+        message("Мерзім 30 күнге ұзартылды!", true);
+        await loadDrivers();
+      });
+
+      makeBtn("👑 VIP", "#7e22ce", async()=>{
+        await api("/panel/drivers/"+encodeURIComponent(d.id)+"/vip",{method:"POST",body:"{}"});
+        message("VIP мерзімсіз жазылым берілді!", true);
+        await loadDrivers();
+      });
+
+      if(d.device_bound){
+        makeBtn("📱 Құрылғыны босату", "#0369a1", async()=>{
+          await api("/panel/drivers/"+encodeURIComponent(d.id)+"/unbind",{method:"POST",body:"{}"});
+          message("Құрылғы ажыратылды. Жаңа телефоннан кіре алады.", true);
+          await loadDrivers();
+        });
+      }
+
+      makeBtn(d.blocked?"🔓 Бұғаттан шығару":"🔒 Бұғаттау", d.blocked?"#0f766e":"#b45309", async()=>{
+        await api("/panel/drivers/"+encodeURIComponent(d.id)+"/block",{method:"POST",body:JSON.stringify({blocked:!d.blocked})});
+        message(d.blocked?"Жүргізуші бұғаттан шығарылды.":"Жүргізуші бұғатталды.", true);
+        await loadDrivers();
+      });
+
+      makeBtn("🗑 Өшіру", "#b91c1c", async()=>{
+        if(!confirm(d.driver_id+" аккаунтын толық өшіресіз бе?")) return;
+        await api("/panel/drivers/"+encodeURIComponent(d.id)+"/delete",{method:"POST",body:"{}"});
+        message("Жүргізуші толық өшірілді.", true);
+        await loadDrivers();
+      });
+
+      item.appendChild(actions);
       list.appendChild(item);
     });
   }catch(err){$("drivers").textContent=err.message}
