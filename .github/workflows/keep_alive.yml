@@ -1,0 +1,13 @@
+name: Render 24/7 Keep Alive
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Render Server
+        run: curl -s -o /dev/null -w "%{http_code}" https://onrender.com
