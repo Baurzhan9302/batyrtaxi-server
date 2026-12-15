@@ -27,6 +27,12 @@ button:disabled{opacity:.5}
 .tag{display:inline-block;background:#34465e;padding:5px 8px;border-radius:6px;font-size:12px;margin:5px 4px 0 0}
 .row{display:flex;gap:10px;align-items:center}
 .row button{width:auto;min-width:90px}
+.tabs{display:flex;gap:8px;margin:10px 0 14px}
+.tab-btn{flex:1;padding:11px;border-radius:9px;border:1px solid #40536b;background:#101d2d;color:#a8b6c8;font-size:14px;font-weight:bold;cursor:pointer;margin:0}
+.tab-btn.active-green{background:#15803d;color:#fff;border-color:#15803d}
+.tab-btn.active-red{background:#b45309;color:#fff;border-color:#b45309}
+.pass-box{margin:6px 0;padding:8px 10px;background:#101d2d;border:1px dashed #38bdf8;border-radius:8px;font-weight:bold;color:#38bdf8;cursor:pointer;display:inline-block}
+.pass-box:active{opacity:.7}
 @media(max-width:520px){main{padding:14px}.card{padding:15px}header{align-items:flex-start}}
 </style>
 </head>
@@ -54,8 +60,8 @@ button:disabled{opacity:.5}
   <div class="card">
     <h2>Жаңа жүргізуші қосу</h2>
     <form id="createForm">
-      <input id="driverNote" placeholder="Көлік нөмірі немесе есімі (мысалы: 801ajv)" style="margin-bottom:8px" />
-        <input id="driverId" placeholder="Жүргізуші ID" minlength="3" maxlength="50" pattern="[A-Za-z0-9_-]+" required>
+      <input id="driverNote" placeholder="Көлік нөмірі немесе есімі (міндетті емес)" style="margin-bottom:8px" />
+      <input id="driverId" placeholder="Жүргізуші ID" minlength="3" maxlength="50" pattern="[A-Za-z0-9_-]+" required>
       <select id="plan">
         <option value="regular">15 күн — 2 000 ₸</option>
         <option value="premium">30 күн — 4 000 ₸</option>
@@ -67,7 +73,7 @@ button:disabled{opacity:.5}
       <p>Жүргізуші: <strong id="newId"></strong></p>
       <p>Уақытша пароль: <strong id="newPassword"></strong></p>
       <button type="button" id="copyPassword" class="secondary">Парольді көшіру</button>
-      <p class="muted">Парольді жүргізушіге қауіпсіз түрде беріңіз. Кейін қайта көрсетілмейді.</p>
+      <p class="muted">Парольді жүргізушіге қауіпсіз түрде беріңіз.</p>
     </div>
   </div>
 
@@ -76,13 +82,24 @@ button:disabled{opacity:.5}
       <h2>Жүргізушілер</h2>
       <button id="refresh" class="secondary" style="width:auto">Жаңарту</button>
     </div>
+
+    <input id="searchDriver" type="text" placeholder="🔍 Жүргізуші есімі, ID немесе паролі бойынша іздеу..." oninput="renderDrivers()">
+
+    <div class="tabs">
+      <button type="button" id="tabActive" class="tab-btn active-green" onclick="switchTab('active')">🟢 Белсенділер (<span id="cntActive">0</span>)</button>
+      <button type="button" id="tabBlocked" class="tab-btn" onclick="switchTab('blocked')">🔴 Бұғатталғандар (<span id="cntBlocked">0</span>)</button>
+    </div>
+
     <div id="drivers" class="muted">Жүктелуде...</div>
   </div>
 </section>
 </main>
-
 <script>
 const $ = id => document.getElementById(id);
+let allDrivers = [];
+let currentTab = "active";
+let localNames = JSON.parse(localStorage.getItem("batyr_driver_names") || "{}");
+
 function message(text, ok=false){
   const el=$("message");
   el.textContent=text;
@@ -140,10 +157,16 @@ $("createForm").addEventListener("submit",async e=>{
   const btn=e.submitter;btn.disabled=true;
   $("newAccount").classList.add("hidden");
   try{
+    const noteVal = $("driverNote").value.trim();
+    const idVal = $("driverId").value.trim();
     const data=await api("/panel/drivers",{
       method:"POST",
-      body:JSON.stringify({driverId:$("driverId").value.trim(),note:$("driverNote").value.trim(),plan:$("plan").value})
+      body:JSON.stringify({driverId:idVal,note:noteVal,plan:$("plan").value})
     });
+    if(noteVal){
+      localNames[data.driverId] = noteVal;
+      localStorage.setItem("batyr_driver_names", JSON.stringify(localNames));
+    }
     $("newId").textContent=data.driverId;
     $("newPassword").textContent=data.temporaryPassword;
     $("newAccount").classList.remove("hidden");
@@ -160,45 +183,103 @@ $("copyPassword").addEventListener("click",async()=>{
   }catch{message("Парольді қолмен көшіріңіз.")}
 });
 $("refresh").addEventListener("click",loadDrivers);
+
+function switchTab(tab){
+  currentTab = tab;
+  $("tabActive").className = tab === "active" ? "tab-btn active-green" : "tab-btn";
+  $("tabBlocked").className = tab === "blocked" ? "tab-btn active-red" : "tab-btn";
+  renderDrivers();
+}
+
+async function editDriverName(d){
+  const currentName = localNames[d.driver_id] || d.note || "";
+  const newName = prompt("Жүргізуші есімін немесе көлік нөмірін жазыңыз (" + d.driver_id + "):", currentName);
+  if(newName === null) return;
+  const trimmed = newName.trim();
+  if(trimmed){
+    localNames[d.driver_id] = trimmed;
+  } else {
+    delete localNames[d.driver_id];
+  }
+  localStorage.setItem("batyr_driver_names", JSON.stringify(localNames));
+  try{
+    await api("/panel/drivers/"+encodeURIComponent(d.id)+"/note",{method:"POST",body:JSON.stringify({note:trimmed})});
+  }catch{}
+  message("Есім сақталды!", true);
+  renderDrivers();
+}
+
 async function loadDrivers(){
   $("drivers").textContent="Жүктелуде...";
   try{
     const data=await api("/panel/drivers");
-    const list=$("drivers");
-    list.replaceChildren();
-    if(!data.drivers.length){list.textContent="Әзірге жүргізушілер жоқ.";return}
-    data.drivers.forEach(d=>{
-      const item=document.createElement("div"); item.className="driver";
-      const name=document.createElement("strong"); name.textContent=(d.note ? "🚗 " + d.note + " — " : "") + d.driver_id; item.appendChild(name);
-      const passRow=document.createElement("div"); passRow.style.cssText="margin:6px 0;font-weight:bold;color:#38bdf8";
-      passRow.textContent="🔑 Пароль: "+(d.generated_password||"—"); item.appendChild(passRow);
-      const details=document.createElement("div"); details.className="muted";
-      details.textContent="Аяқталуы: "+(d.plan==="vip"?"Мерзімсіз":(d.expires_at?new Date(d.expires_at).toLocaleString("kk-KZ"):"Жазылым жоқ"));
-      item.appendChild(details);
-      const tags=document.createElement("div");
-      function tag(v){const t=document.createElement("span");t.className="tag";t.textContent=v;tags.appendChild(t)}
-      tag(d.plan==="vip"?"VIP / Мерзімсіз":(d.plan==="premium"?"30 күндік":"15 күндік"));
-      tag(d.subscription_valid?"Жазылым белсенді":"Мерзімі өткен");
-      tag(d.blocked?"Бұғатталған":d.active?"Белсенді":"Өшірілген");
-      tag(d.device_bound?"Құрылғы байланған":"Құрылғы байланбаған");
-      item.appendChild(tags);
-      const actions=document.createElement("div"); actions.style.cssText="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px";
-      function btn(lbl,bg,f){const b=document.createElement("button");b.className="secondary";b.style.cssText="width:auto;padding:6px 10px;font-size:12px;background:"+bg;b.textContent=lbl;b.onclick=async()=>{b.disabled=true;try{await f()}catch(err){message(err.message);b.disabled=false}};actions.appendChild(b)}
-      btn("📋 Көшіру","#0284c7",async()=>{await navigator.clipboard.writeText(d.generated_password||"");message("Көшірілді: "+d.generated_password,true)});
-      btn("+15 күн","#15803d",async()=>{await api("/panel/drivers/"+encodeURIComponent(d.id)+"/extend",{method:"POST",body:JSON.stringify({days:15})});message("+15 күн қосылды!",true);await loadDrivers()});
-      btn("+30 күн","#166534",async()=>{await api("/panel/drivers/"+encodeURIComponent(d.id)+"/extend",{method:"POST",body:JSON.stringify({days:30})});message("+30 күн қосылды!",true);await loadDrivers()});
-      btn("👑 VIP","#7e22ce",async()=>{await api("/panel/drivers/"+encodeURIComponent(d.id)+"/vip",{method:"POST",body:"{}"});message("VIP берілді!",true);await loadDrivers()});
-      if(d.device_bound) btn("📱 Босату","#0369a1",async()=>{await api("/panel/drivers/"+encodeURIComponent(d.id)+"/unbind",{method:"POST",body:"{}"});message("Құрылғы ажыратылды!",true);await loadDrivers()});
-      btn(d.blocked?"🔓 Ашу":"🔒 Бұғаттау",d.blocked?"#0f766e":"#b45309",async()=>{await api("/panel/drivers/"+encodeURIComponent(d.id)+"/block",{method:"POST",body:JSON.stringify({blocked:!d.blocked})});message("Күйі жаңартылды!",true);await loadDrivers()});
-      btn("🗑 Өшіру","#b91c1c",async()=>{if(!confirm(d.driver_id+" өшіресіз бе?"))return;await api("/panel/drivers/"+encodeURIComponent(d.id)+"/delete",{method:"POST",body:"{}"});message("Өшірілді!",true);await loadDrivers()});
-      item.appendChild(actions); list.appendChild(item);
-    });
+    allDrivers = data.drivers || [];
+    renderDrivers();
   }catch(err){$("drivers").textContent=err.message}
 }
-function filterDrivers(){
-  const q=($("searchDriver").value||"").toLowerCase().trim();
-  document.querySelectorAll("#drivers .driver").forEach(el=>{
-    el.style.display=el.textContent.toLowerCase().includes(q)?"":"none";
+
+function renderDrivers(){
+  const list=$("drivers");
+  list.replaceChildren();
+
+  const activeList = allDrivers.filter(d => !d.blocked);
+  const blockedList = allDrivers.filter(d => d.blocked);
+  $("cntActive").textContent = activeList.length;
+  $("cntBlocked").textContent = blockedList.length;
+
+  const q = ($("searchDriver").value || "").toLowerCase().trim();
+  const baseList = currentTab === "blocked" ? blockedList : activeList;
+
+  const filtered = baseList.filter(d => {
+    const dName = (localNames[d.driver_id] || d.note || "").toLowerCase();
+    const dId = (d.driver_id || "").toLowerCase();
+    const dPass = (d.generated_password || "").toLowerCase();
+    return dName.includes(q) || dId.includes(q) || dPass.includes(q);
+  });
+
+  if(!filtered.length){
+    list.textContent = q ? "Іздеу бойынша жүргізуші табылмады." : (currentTab === "blocked" ? "Бұғатталған жүргізушілер жоқ." : "Белсенді жүргізушілер жоқ.");
+    return;
+  }
+
+  filtered.forEach(d=>{
+    const item=document.createElement("div"); item.className="driver";
+    const savedName = localNames[d.driver_id] || d.note || "";
+
+    const name=document.createElement("strong");
+    name.textContent = (savedName ? "🚗 " + savedName + " — " : "") + d.driver_id;
+    name.style.cursor = "pointer";
+    name.onclick = () => editDriverName(d);
+    item.appendChild(name);
+
+    const passRow=document.createElement("div");
+    passRow.className="pass-box";
+    passRow.textContent="🔑 Пароль: "+(d.generated_password||"—") + (savedName ? " ("+savedName+")" : " ✏️ Есім жазу");
+    passRow.onclick = () => editDriverName(d);
+    item.appendChild(passRow);
+
+    const details=document.createElement("div"); details.className="muted";
+    details.textContent="Аяқталуы: "+(d.plan==="vip"?"Мерзімсіз":(d.expires_at?new Date(d.expires_at).toLocaleString("kk-KZ"):"Жазылым жоқ"));
+    item.appendChild(details);
+
+    const tags=document.createElement("div");
+    function tag(v){const t=document.createElement("span");t.className="tag";t.textContent=v;tags.appendChild(t)}
+    tag(d.plan==="vip"?"VIP / Мерзімсіз":(d.plan==="premium"?"30 күндік":"15 күндік"));
+    tag(d.subscription_valid?"Жазылым белсенді":"Мерзімі өткен");
+    tag(d.blocked?"Бұғатталған":d.active?"Белсенді":"Өшірілген");
+    tag(d.device_bound?"Құрылғы байланған":"Құрылғы байланбаған");
+    item.appendChild(tags);
+
+    const actions=document.createElement("div"); actions.style.cssText="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px";
+    function btn(lbl,bg,f){const b=document.createElement("button");b.className="secondary";b.style.cssText="width:auto;padding:6px 10px;font-size:12px;background:"+bg;b.textContent=lbl;b.onclick=async()=>{b.disabled=true;try{await f()}catch(err){message(err.message);b.disabled=false}};actions.appendChild(b)}
+    btn("📋 Көшіру","#0284c7",async()=>{await navigator.clipboard.writeText(d.generated_password||"");message("Көшірілді: "+d.generated_password,true)});
+    btn("+15 күн","#15803d",async()=>{await api("/panel/drivers/"+encodeURIComponent(d.id)+"/extend",{method:"POST",body:JSON.stringify({days:15})});message("+15 күн қосылды!",true);await loadDrivers()});
+    btn("+30 күн","#166534",async()=>{await api("/panel/drivers/"+encodeURIComponent(d.id)+"/extend",{method:"POST",body:JSON.stringify({days:30})});message("+30 күн қосылды!",true);await loadDrivers()});
+    btn("👑 VIP","#7e22ce",async()=>{await api("/panel/drivers/"+encodeURIComponent(d.id)+"/vip",{method:"POST",body:"{}"});message("VIP берілді!",true);await loadDrivers()});
+    if(d.device_bound) btn("📱 Босату","#0369a1",async()=>{await api("/panel/drivers/"+encodeURIComponent(d.id)+"/unbind",{method:"POST",body:"{}"});message("Құрылғы ажыратылды!",true);await loadDrivers()});
+    btn(d.blocked?"🔓 Ашу":"🔒 Бұғаттау",d.blocked?"#0f766e":"#b45309",async()=>{await api("/panel/drivers/"+encodeURIComponent(d.id)+"/block",{method:"POST",body:JSON.stringify({blocked:!d.blocked})});message("Күйі жаңартылды!",true);await loadDrivers()});
+    btn("🗑 Өшіру","#b91c1c",async()=>{if(!confirm(d.driver_id+" өшіресіз бе?"))return;await api("/panel/drivers/"+encodeURIComponent(d.id)+"/delete",{method:"POST",body:"{}"});message("Өшірілді!",true);await loadDrivers()});
+    item.appendChild(actions); list.appendChild(item);
   });
 }
 checkSession();
