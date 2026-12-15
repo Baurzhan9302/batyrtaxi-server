@@ -212,7 +212,7 @@ app.post("/driver/login", async (req, res) => {
   const body = req.body || {};
   const androidId = body.androidId;
   const password = body.password;
-  if (typeof androidId !== "string" || !/^[A-Fa-f0-9]{16}$/.test(androidId) ||
+  if (typeof androidId !== "string" || !/^[A-Fa-f0-9]{6,32}$/.test(androidId) ||
       typeof password !== "string" || password.length < 1 || password.length > 200) {
     return res.status(400).json({ error: "Invalid Android ID or password" });
   }
@@ -402,7 +402,7 @@ app.post("/panel/drivers", adminSessionAuth, async (req, res) => {
 
   const { driverId, plan, note } = req.body || {};
   if (typeof driverId !== "string" ||
-      !/^[A-Fa-f0-9]{16}$/.test(driverId)) {
+      !/^[A-Fa-f0-9]{6,32}$/.test(driverId)) {
     return res.status(400).json({ error: "Invalid driver ID" });
   }
 
@@ -681,7 +681,7 @@ app.post("/admin/drivers", adminAuth, async (req, res) => {
 
   if (
     typeof driverId !== "string" ||
-    !/^[A-Fa-f0-9]{16}$/.test(driverId)
+    !/^[A-Fa-f0-9]{6,32}$/.test(driverId)
   ) {
     return res.status(400).json({
       error: "driverId must be a 16-character Android ID"
