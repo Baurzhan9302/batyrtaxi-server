@@ -415,7 +415,8 @@ app.post("/panel/drivers", adminSessionAuth, async (req, res) => {
     return res.status(400).json({ error: "Invalid plan" });
   }
 
-  const password = crypto.randomBytes(9).toString("base64url");
+  const planCode = plan === "premium" ? "30D" : (plan === "vip" ? "VIP" : "15D");
+  const password = crypto.createHash("sha256").update(`${driverId.trim().toLowerCase()}:${planCode}:BAUKAX_PRO_2026`).digest("hex").slice(0, 6).toUpperCase();
   const passwordHash = await bcrypt.hash(password, 12);
   const client = await pool.connect();
 
@@ -699,7 +700,8 @@ app.post("/admin/drivers", adminAuth, async (req, res) => {
     });
   }
 
-  const password = crypto.randomBytes(9).toString("base64url");
+  const planCode = plan === "premium" ? "30D" : (plan === "vip" ? "VIP" : "15D");
+  const password = crypto.createHash("sha256").update(`${driverId.trim().toLowerCase()}:${planCode}:BAUKAX_PRO_2026`).digest("hex").slice(0, 6).toUpperCase();
   const passwordHash = await bcrypt.hash(password, 12);
   const selectedPlan = plans[plan];
 
