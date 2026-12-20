@@ -846,6 +846,59 @@ app.post("/api/driver/login", async (req, res) => {
   }
 });
 
+
+// === OFFLINE MANUAL REGISTER & HYBRID SYNC ===
+app.post("/panel/drivers/manual", adminSessionAuth, async (req, res) => {
+  if (!sameOrigin(req)) return res.status(403).json({ error: "Invalid origin" });
+  const { driverId, customPassword, plan, note } = req.body || {};
+  if (typeof driverId !== "string" || !/^[A-Fa-f0-9]{6,32}$/.test(driverId.trim())) {
+    return res.status(400).json({ error: "Invalid driver ID" });
+  }
+  if (typeof customPassword !== "string" || customPassword.trim().length < 4) {
+    return res.status(400).json({ error: "Invalid password" });
+  }
+  const plans = { regular: { days: 15 }, premium: { days: 30 }, vip: { days: null } };
+  const selectedPlan = plans[plan] ? plan : "regular";
+  const cleanId = driverId.trim();
+  const cleanPass = customPassword.trim().toUpperCase();
+  const passwordHash = await bcrypt.hash(cleanPass, 12);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const existing = await client.query("SELECT id FROM drivers WHERE LOWER(driver_id) = LOWER($1) FOR UPDATE", [cleanId]);
+    let dbDriverId;
+    if (existing.rowCount > 0) {
+      dbDriverId = existing.rows[0].id;
+      await client.query("UPDATE drivers SET password_hash = $1, blocked = FALSE, active = TRUE, ban_mode = '', note = COALESCE($2, note) WHERE id = $3", [passwordHash, note || null, dbDriverId]);
+    } else {
+      const ins = await client.query("INSERT INTO drivers (driver_id, password_hash, note) VALUES ($1, $2, $3) RETURNING id", [cleanId, passwordHash, note || ""]);
+      dbDriverId = ins.rows[0].id;
+    }
+    await client.query("INSERT INTO subscriptions (driver_id, plan, expires_at) VALUES ($1, $2, NOW() + ($3 * INTERVAL '1 day'))", [dbDriverId, selectedPlan, plans[selectedPlan].days]);
+    await client.query("COMMIT");
+    return res.status(201).json({ status: "registered_manual", driverId: cleanId, password: cleanPass, plan: selectedPlan });
+  } catch (e) {
+    await client.query("ROLLBACK");
+    return res.status(500).json({ error: "Register error" });
+  } finally { client.release(); }
+});
+
+app.post("/api/driver/sync", async (req, res) => {
+  const { driverId } = req.body || {};
+  if (!driverId || typeof driverId !== "string") return res.json({ status: "not_found" });
+  try {
+    const driverRes = await pool.query("SELECT id, driver_id, active, blocked, ban_mode FROM drivers WHERE LOWER(driver_id) = LOWER($1) LIMIT 1", [driverId.trim()]);
+    if (driverRes.rowCount === 0) return res.json({ status: "not_found" });
+    const driver = driverRes.rows[0];
+    if (driver.blocked || !driver.active) return res.json({ status: "blocked", blocked: true, banMode: driver.ban_mode || "ban" });
+    const subRes = await pool.query("SELECT plan, expires_at, (expires_at IS NULL OR expires_at > NOW()) AS is_valid FROM subscriptions WHERE driver_id = $1 ORDER BY expires_at DESC NULLS FIRST, id DESC LIMIT 1", [driver.id]);
+    if (subRes.rowCount === 0 || !subRes.rows[0].is_valid) return res.json({ status: "expired", blocked: false });
+    const sub = subRes.rows[0];
+    const expMs = sub.expires_at ? new Date(sub.expires_at).getTime() : (Date.now() + 3153600000000);
+    return res.json({ status: "ok", blocked: false, plan: sub.plan, expiresAtMs: expMs });
+  } catch (e) { return res.status(500).json({ status: "error" }); }
+});
+
 async function start() {
   try {
     const schema = fs.readFileSync(
