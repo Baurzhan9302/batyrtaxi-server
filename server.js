@@ -1,3 +1,4 @@
+const mupdf = require("mupdf");
 const Tesseract = require("tesseract.js");
 const pdfParse = require("pdf-parse");
 const express = require("express");
@@ -986,16 +987,14 @@ app.post("/tg-webhook", async (req, res) => {
       const parsed = await pdfParse(pdfBuf).catch(() => ({ text: "" }));
       let raw = (parsed.text || "").trim();
       if (raw.length < 20) {
-        const jpgStart = pdfBuf.indexOf(Buffer.from([0xFF, 0xD8, 0xFF]));
-        const jpgEnd = pdfBuf.lastIndexOf(Buffer.from([0xFF, 0xD9]));
-        if (jpgStart !== -1 && jpgEnd > jpgStart) {
-          const imgBuf = pdfBuf.subarray(jpgStart, jpgEnd + 2);
-          const ocr = await Tesseract.recognize(imgBuf, "rus+kaz+eng");
-          raw = (ocr && ocr.data && ocr.data.text) ? ocr.data.text : "";
-        }
+        const doc = mupdf.Document.openDocument(pdfBuf, "application/pdf");
+        const page = doc.loadPage(0);
+        const pix = page.toPixmap(mupdf.Matrix.scale(2, 2), mupdf.ColorSpace.DeviceRGB, false, true);
+        const pngBuf = Buffer.from(pix.asPNG());
+        const ocr = await Tesseract.recognize(pngBuf, "rus+kaz+eng");
+        raw = (ocr && ocr.data && ocr.data.text) ? ocr.data.text : "";
       }
       const norm = raw.replace(/\s+/g, " ");
-
       if (!(norm.includes("Бауыржан") && norm.includes("У.")) && !norm.includes("705 774 98")) {
         return tgApi("sendMessage", { chat_id: chatId, text: `🚫 Қате алушы! Төлем тек **Бауыржан У.** (+7 705 774 9825) атына жасалуы тиіс.\n\n🔍 PDF мәтіні: ${norm.slice(0, 120) || "(мәтін бос / сурет PDF)"}` });
       }
