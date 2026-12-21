@@ -1,5 +1,3 @@
-const mupdf = require("mupdf");
-const Tesseract = require("tesseract.js");
 const pdfParse = require("pdf-parse");
 const express = require("express");
 const { Pool } = require("pg");
@@ -987,12 +985,17 @@ app.post("/tg-webhook", async (req, res) => {
       const parsed = await pdfParse(pdfBuf).catch(() => ({ text: "" }));
       let raw = (parsed.text || "").trim();
       if (raw.length < 20) {
-        const doc = mupdf.Document.openDocument(pdfBuf, "application/pdf");
-        const page = doc.loadPage(0);
-        const pix = page.toPixmap(mupdf.Matrix.scale(2, 2), mupdf.ColorSpace.DeviceRGB, false, true);
-        const pngBuf = Buffer.from(pix.asPNG());
-        const ocr = await Tesseract.recognize(pngBuf, "rus+kaz+eng");
-        raw = (ocr && ocr.data && ocr.data.text) ? ocr.data.text : "";
+        const fd = new FormData();
+        fd.append("apikey", "helloworld");
+        fd.append("language", "rus");
+        fd.append("isOverlayRequired", "false");
+        fd.append("OCREngine", "2");
+        fd.append("file", new Blob([pdfBuf], { type: "application/pdf" }), "receipt.pdf");
+        const ocrRes = await fetch("https://ocr.space", { method: "POST", body: fd });
+        const ocrJson = await ocrRes.json().catch(() => null);
+        if (ocrJson && ocrJson.ParsedResults && ocrJson.ParsedResults[0]) {
+          raw = ocrJson.ParsedResults[0].ParsedText || "";
+        }
       }
       const norm = raw.replace(/\s+/g, " ");
       if (!(norm.includes("Бауыржан") && norm.includes("У.")) && !norm.includes("705 774 98")) {
