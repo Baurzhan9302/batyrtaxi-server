@@ -764,6 +764,16 @@ app.post("/admin/drivers", adminAuth, async (req, res) => {
 // ==========================================
 // BAURZHAN APP: API & DRIVER LOGIN
 // ==========================================
+
+app.get("/api/app/version", (req, res) => {
+  res.json({
+    version: 1,
+    title: "🚀 Жаңа нұсқа қолжетімді!",
+    text: "Қосымшаның жаңартылған нұсқасы шықты. Жаңартуды басыңыз.",
+    url: "https://github.com"
+  });
+});
+
 app.get("/api/app/info", (req, res) => {
   res.json({
     appName: "BaurzHAN",
