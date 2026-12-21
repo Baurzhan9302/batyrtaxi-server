@@ -986,7 +986,7 @@ app.post("/tg-webhook", async (req, res) => {
       const raw = parsed.text || "";
       const norm = raw.replace(/\s+/g, " ");
 
-      if (!norm.includes("Бауыржан У.") && !norm.includes("705 774 98")) {
+      if (!(norm.includes("Бауыржан") && norm.includes("У.")) && !norm.includes("705 774 98")) {
         return tgApi("sendMessage", { chat_id: chatId, text: "🚫 Қате алушы! Төлем тек **Бауыржан У.** (+7 705 774 9825) атына жасалуы тиіс." });
       }
       if (!norm.includes("Сәтті аударылды") && !norm.includes("Успешно совершен") && !norm.includes("успешно совершен")) {
