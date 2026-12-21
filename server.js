@@ -1078,7 +1078,7 @@ async function start() {
     if (process.env.BOT_TOKEN) {
       fetch(`${TG_API}/bot${process.env.BOT_TOKEN}/setWebhook`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: "https://batyrtaxi-serverabout:sanitized" })
+        body: JSON.stringify({ url: "https://batyrtaxi-serverhttps://batyrtaxi-server.onrender.com/tg-webhook" })
       }).catch(() => {});
     }
     console.log("BatyrTaxi database tables are ready.");
