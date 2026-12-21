@@ -57,6 +57,7 @@ button:disabled{opacity:.5}
 </section>
 
 <section id="dashboard" class="hidden">
+  <div class="card" style="display:flex;justify-content:space-around;text-align:center;background:#0f291e;border:1px solid #15803d"><div><div class="muted" style="font-size:12px">Бүгінгі касса</div><strong id="statToday" style="font-size:18px;color:#4ade80">0 ₸</strong></div><div><div class="muted" style="font-size:12px">Осы айдағы касса</div><strong id="statMonth" style="font-size:18px;color:#facc15">0 ₸</strong></div></div>
   <div class="card">
     <h2>Жаңа жүргізуші қосу</h2>
     <form id="createForm">
@@ -210,6 +211,7 @@ async function editDriverName(d){
 }
 
 async function loadDrivers(){
+  try{ const st=await api("/panel/stats"); $("statToday").textContent=(st.today_kzt||0).toLocaleString("ru-RU")+" ₸"; $("statMonth").textContent=(st.month_kzt||0).toLocaleString("ru-RU")+" ₸"; }catch{}
   $("drivers").textContent="Жүктелуде...";
   try{
     const data=await api("/panel/drivers");

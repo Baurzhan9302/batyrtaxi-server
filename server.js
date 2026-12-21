@@ -365,6 +365,13 @@ app.post("/panel/drivers/:id/unbind", adminSessionAuth, async (req, res) => {
 });
 
 // Admin web panel: cookie-session protected API
+
+app.get("/panel/stats", adminSessionAuth, async (req, res) => {
+  try {
+    const q = await pool.query("SELECT COALESCE(SUM(CASE WHEN starts_at >= CURRENT_DATE AND plan = 'regular' THEN 2000 WHEN starts_at >= CURRENT_DATE AND plan = 'premium' THEN 4000 ELSE 0 END), 0)::int AS today_kzt, COALESCE(SUM(CASE WHEN starts_at >= date_trunc('month', CURRENT_DATE) AND plan = 'regular' THEN 2000 WHEN starts_at >= date_trunc('month', CURRENT_DATE) AND plan = 'premium' THEN 4000 ELSE 0 END), 0)::int AS month_kzt FROM subscriptions WHERE plan IN ('regular', 'premium')");
+    res.json(q.rows[0]);
+  } catch { res.status(500).json({ error: "Stats error" }); }
+});
 app.get("/panel/drivers", adminSessionAuth, async (req, res) => {
   try {
     const result = await pool.query(`
