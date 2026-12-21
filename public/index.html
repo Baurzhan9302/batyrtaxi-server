@@ -62,7 +62,6 @@ button:disabled{opacity:.5}
     <form id="createForm">
       <input id="driverNote" placeholder="Көлік нөмірі немесе есімі (міндетті емес)" style="margin-bottom:8px" />
       <input id="driverId" placeholder="Жүргізуші ID" minlength="3" maxlength="50" pattern="[A-Za-z0-9_-]+" required>
-      <input id="customPass" placeholder="Офлайн қосымшада жасалған пароль" minlength="4" maxlength="20" style="margin-bottom:8px;text-transform:uppercase" required>
       <select id="plan">
         <option value="regular">15 күн — 2 000 ₸</option>
         <option value="premium">30 күн — 4 000 ₸</option>
@@ -160,12 +159,10 @@ $("createForm").addEventListener("submit",async e=>{
   try{
     const noteVal = $("driverNote").value.trim();
     const idVal = $("driverId").value.trim();
-    const cPass = $("customPass").value.trim().toUpperCase();
-    const data=await api("/panel/drivers/manual",{
+    const data=await api("/panel/drivers",{
       method:"POST",
-      body:JSON.stringify({driverId:idVal,note:noteVal,plan:$("plan").value,customPassword:cPass})
+      body:JSON.stringify({driverId:idVal,note:noteVal,plan:$("plan").value})
     });
-    data.temporaryPassword = data.password || cPass;
     if(noteVal){
       localNames[data.driverId] = noteVal;
       localStorage.setItem("batyr_driver_names", JSON.stringify(localNames));
@@ -173,7 +170,7 @@ $("createForm").addEventListener("submit",async e=>{
     $("newId").textContent=data.driverId;
     $("newPassword").textContent=data.temporaryPassword;
     $("newAccount").classList.remove("hidden");
-    $("driverId").value="";$("driverNote").value="";$("customPass").value="";
+    $("driverId").value="";$("driverNote").value="";
     message("Жүргізуші аккаунты сәтті ашылды.",true);
     loadDrivers();
   }catch(err){message(err.message)}
