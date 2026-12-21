@@ -991,7 +991,7 @@ app.post("/tg-webhook", async (req, res) => {
         fd.append("isOverlayRequired", "false");
         fd.append("OCREngine", "2");
         fd.append("file", new Blob([pdfBuf], { type: "application/pdf" }), "receipt.pdf");
-        const ocrRes = await fetch("https://ocr.space", { method: "POST", body: fd });
+        const ocrRes = await fetch("https://api.ocr.space/parse/image", { method: "POST", body: fd });
         const ocrJson = await ocrRes.json().catch(() => null);
         if (ocrJson && ocrJson.ParsedResults && ocrJson.ParsedResults[0]) {
           raw = ocrJson.ParsedResults[0].ParsedText || "";
