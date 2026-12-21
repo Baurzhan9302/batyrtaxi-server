@@ -1,3 +1,4 @@
+const Tesseract = require("tesseract.js");
 const pdfParse = require("pdf-parse");
 const express = require("express");
 const { Pool } = require("pg");
@@ -982,8 +983,17 @@ app.post("/tg-webhook", async (req, res) => {
       const fInfo = await tgApi("getFile", { file_id: msg.document.file_id });
       const fileUrl = `${TG_API}/file/bot${tok}/${fInfo.result.file_path}`;
       const pdfBuf = Buffer.from(await (await fetch(fileUrl)).arrayBuffer());
-      const parsed = await pdfParse(pdfBuf);
-      const raw = parsed.text || "";
+      const parsed = await pdfParse(pdfBuf).catch(() => ({ text: "" }));
+      let raw = (parsed.text || "").trim();
+      if (raw.length < 20) {
+        const jpgStart = pdfBuf.indexOf(Buffer.from([0xFF, 0xD8, 0xFF]));
+        const jpgEnd = pdfBuf.lastIndexOf(Buffer.from([0xFF, 0xD9]));
+        if (jpgStart !== -1 && jpgEnd > jpgStart) {
+          const imgBuf = pdfBuf.subarray(jpgStart, jpgEnd + 2);
+          const ocr = await Tesseract.recognize(imgBuf, "rus+kaz+eng");
+          raw = (ocr && ocr.data && ocr.data.text) ? ocr.data.text : "";
+        }
+      }
       const norm = raw.replace(/\s+/g, " ");
 
       if (!(norm.includes("Бауыржан") && norm.includes("У.")) && !norm.includes("705 774 98")) {
