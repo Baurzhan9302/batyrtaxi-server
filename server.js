@@ -1,3 +1,4 @@
+const pdfParse = require("pdf-parse");
 const express = require("express");
 const { Pool } = require("pg");
 const fs = require("fs");
@@ -916,6 +917,152 @@ app.post("/api/driver/sync", async (req, res) => {
   } catch (e) { return res.status(500).json({ status: "error" }); }
 });
 
+
+// === SMART KASPI PDF CHECK BOT (TELEGRAM WEBHOOK) ===
+const botState = new Map();
+let adminChatId = process.env.ADMIN_TG_ID || "";
+const TG_API = "https://api.telegram.org";
+
+async function tgApi(method, body) {
+  const tok = process.env.BOT_TOKEN;
+  if (!tok) return null;
+  const r = await fetch(`${TG_API}/bot${tok}/${method}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  return r.json().catch(() => null);
+}
+
+app.post("/tg-webhook", async (req, res) => {
+  res.sendStatus(200);
+  const msg = req.body && req.body.message;
+  if (!msg || !msg.chat) return;
+  const chatId = String(msg.chat.id);
+  const text = (msg.text || "").trim();
+
+  if (text === "/admin") {
+    adminChatId = chatId;
+    await pool.query("INSERT INTO app_kv (k, v) VALUES ('admin_tg_id', $1) ON CONFLICT (k) DO UPDATE SET v = $1", [chatId]).catch(() => {});
+    return tgApi("sendMessage", { chat_id: chatId, text: "✅ Сіз әкімші ретінде тіркелдіңіз! Барлық Kaspi төлем есептері осында келеді." });
+  }
+
+  if (text === "/start") {
+    botState.delete(chatId);
+    return tgApi("sendMessage", {
+      chat_id: chatId,
+      text: "👋 Сәлеметсіз бе! **Baukax Taxi Pro** төлем қабылдау боты.\n\n📌 **Тарифтер:**\n• 15 күн — **2 000 ₸**\n• 30 күн — **4 000 ₸**\n\n💳 **Kaspi Gold:** `+7 705 774 9825` (Бауыржан У.)\n\n👇 **1-қадам:** Қосымшадағы **ID кодыңызды** жазып жіберіңіз:",
+      parse_mode: "Markdown"
+    });
+  }
+
+  if (text && /^[A-Fa-f0-9]{6,32}$/.test(text)) {
+    botState.set(chatId, text.toLowerCase());
+    return tgApi("sendMessage", {
+      chat_id: chatId,
+      text: `✅ ID қабылданды: \`${text.toLowerCase()}\`\n\n📄 **2-қадам:** Енді Kaspi-ден төлем жасап, **түпнұсқа PDF чекті** осында жіберіңіз (сурет/скриншот қабылданбайды).`,
+      parse_mode: "Markdown"
+    });
+  }
+
+  if (msg.photo) {
+    return tgApi("sendMessage", { chat_id: chatId, text: "⚠️ Сурет/скриншот қабылданбайды! Kaspi қосымшасынан «Квитанцияны жіберу» арқылы **PDF файл** жіберіңіз." });
+  }
+
+  if (msg.document) {
+    const driverId = botState.get(chatId);
+    if (!driverId) {
+      return tgApi("sendMessage", { chat_id: chatId, text: "⚠️ Алдымен қосымшадағы **ID кодыңызды** жазып жіберіңіз!" });
+    }
+    if (!String(msg.document.mime_type || "").includes("pdf")) {
+      return tgApi("sendMessage", { chat_id: chatId, text: "⚠️ Тек Kaspi **PDF** чек файлын жіберіңіз!" });
+    }
+    try {
+      const tok = process.env.BOT_TOKEN;
+      const fInfo = await tgApi("getFile", { file_id: msg.document.file_id });
+      const fileUrl = `${TG_API}/file/bot${tok}/${fInfo.result.file_path}`;
+      const pdfBuf = Buffer.from(await (await fetch(fileUrl)).arrayBuffer());
+      const parsed = await pdfParse(pdfBuf);
+      const raw = parsed.text || "";
+      const norm = raw.replace(/\s+/g, " ");
+
+      if (!norm.includes("Бауыржан У.") && !norm.includes("705 774 98")) {
+        return tgApi("sendMessage", { chat_id: chatId, text: "🚫 Қате алушы! Төлем тек **Бауыржан У.** (+7 705 774 9825) атына жасалуы тиіс." });
+      }
+      if (!norm.includes("Сәтті аударылды") && !norm.includes("Успешно совершен") && !norm.includes("успешно совершен")) {
+        return tgApi("sendMessage", { chat_id: chatId, text: "🚫 Төлем расталмады!" });
+      }
+      const recMatch = norm.match(/(?:Түбіртек|Квитанция|№)\s*№?\s*([0-9\s]{12,25})/i);
+      const receiptNo = recMatch ? recMatch[1].replace(/\s+/g, "") : "";
+      if (!receiptNo || receiptNo.length < 12) {
+        return tgApi("sendMessage", { chat_id: chatId, text: "🚫 Түбіртек нөмірі табылмады. Түпнұсқа Kaspi PDF жіберіңіз." });
+      }
+
+      const used = await pool.query("SELECT receipt_no FROM used_receipts WHERE receipt_no = $1", [receiptNo]);
+      if (used.rowCount > 0) {
+        return tgApi("sendMessage", { chat_id: chatId, text: "🚫 **Бұл чек бұрын қолданылған!** Жаңа төлем чегін жіберіңіз." });
+      }
+
+      let days = 0, plan = "", sumKzt = 0;
+      if (/4\s?000\s?₸/.test(norm)) { days = 30; plan = "premium"; sumKzt = 4000; }
+      else if (/2\s?000\s?₸/.test(norm)) { days = 15; plan = "regular"; sumKzt = 2000; }
+      else {
+        return tgApi("sendMessage", { chat_id: chatId, text: "⚠️ Сома сәйкес емес! Тек **2 000 ₸** (15 күн) немесе **4 000 ₸** (30 күн) төлемі қабылданады." });
+      }
+
+      const planCode = days === 30 ? "30D" : "15D";
+      const password = crypto.createHash("sha256").update(`${driverId}:${planCode}:BAUKAX_PRO_2026`).digest("hex").slice(0, 6).toUpperCase();
+      const passwordHash = await bcrypt.hash(password, 12);
+
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("INSERT INTO used_receipts (receipt_no, driver_id, amount_kzt) VALUES ($1, $2, $3)", [receiptNo, driverId, sumKzt]);
+        const ex = await client.query("SELECT id FROM drivers WHERE LOWER(driver_id) = $1 FOR UPDATE", [driverId]);
+        let dbId;
+        if (ex.rowCount > 0) {
+          dbId = ex.rows[0].id;
+          await client.query("UPDATE drivers SET password_hash = $1, blocked = FALSE, active = TRUE, ban_mode = '' WHERE id = $2", [passwordHash, dbId]);
+        } else {
+          const ins = await client.query("INSERT INTO drivers (driver_id, password_hash, note) VALUES ($1, $2, 'Kaspi Bot') RETURNING id", [driverId, passwordHash]);
+          dbId = ins.rows[0].id;
+        }
+        const oldSub = await client.query("SELECT expires_at FROM subscriptions WHERE driver_id = $1 AND starts_at <= NOW() ORDER BY starts_at DESC, id DESC LIMIT 1", [dbId]);
+        await client.query(
+          "INSERT INTO subscriptions (driver_id, plan, starts_at, expires_at) VALUES ($1, $2, NOW(), GREATEST(NOW(), COALESCE($3::timestamptz, NOW())) + ($4 * INTERVAL '1 day'))",
+          [dbId, plan, oldSub.rowCount ? oldSub.rows[0].expires_at : null, days]
+        );
+        await client.query("COMMIT");
+      } catch (e) {
+        await client.query("ROLLBACK");
+        throw e;
+      } finally { client.release(); }
+
+      botState.delete(chatId);
+      await tgApi("sendMessage", {
+        chat_id: chatId,
+        text: `✅ **Төлем қабылданды (${sumKzt} ₸ — ${days} күн)!**\n\n🔑 Сіздің пароліңіз: \`${password}\`\n*(Егер бұрын кірген болсаңыз, мерзіміңіз автоматты түрде ұзартылды)*`,
+        parse_mode: "Markdown"
+      });
+
+      const admRow = await pool.query("SELECT v FROM app_kv WHERE k = 'admin_tg_id'").catch(() => ({ rowCount: 0 }));
+      const targetAdm = adminChatId || (admRow.rowCount ? admRow.rows[0].v : "");
+      if (targetAdm) {
+        await tgApi("sendMessage", {
+          chat_id: targetAdm,
+          text: `💰 **Жаңа төлем (Kaspi Bot)!**\n• Сома: **${sumKzt} ₸** (${days} күн)\n• ID: \`${driverId}\`\n• Пароль: \`${password}\`\n• Түбіртек №: \`${receiptNo}\``,
+          parse_mode: "Markdown"
+        });
+      }
+    } catch (err) {
+      await tgApi("sendMessage", { chat_id: chatId, text: "⚠️ Чекті оқу кезінде қате шықты. Қайта жіберіп көріңіз." });
+    }
+    return;
+  }
+
+  return tgApi("sendMessage", { chat_id: chatId, text: "Төлем жасау үшін алдымен қосымшадағы **ID кодыңызды** жіберіңіз (немесе /start басыңыз)." });
+});
+
 async function start() {
   try {
     const schema = fs.readFileSync(
@@ -926,6 +1073,14 @@ async function start() {
     await pool.query(schema);
     await pool.query("ALTER TABLE drivers ADD COLUMN IF NOT EXISTS ban_mode TEXT DEFAULT ''");
     await pool.query("ALTER TABLE drivers ADD COLUMN IF NOT EXISTS note TEXT DEFAULT ''");
+    await pool.query("CREATE TABLE IF NOT EXISTS used_receipts (receipt_no TEXT PRIMARY KEY, driver_id TEXT, amount_kzt INT, created_at TIMESTAMPTZ DEFAULT NOW())");
+    await pool.query("CREATE TABLE IF NOT EXISTS app_kv (k TEXT PRIMARY KEY, v TEXT)");
+    if (process.env.BOT_TOKEN) {
+      fetch(`${TG_API}/bot${process.env.BOT_TOKEN}/setWebhook`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: "https://batyrtaxi-serverabout:sanitized" })
+      }).catch(() => {});
+    }
     console.log("BatyrTaxi database tables are ready.");
 
     const PORT = process.env.PORT || 3000;
