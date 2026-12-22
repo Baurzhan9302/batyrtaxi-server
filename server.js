@@ -373,7 +373,7 @@ app.post("/panel/drivers/:id/unbind", adminSessionAuth, async (req, res) => {
 
 app.get("/panel/stats", adminSessionAuth, async (req, res) => {
   try {
-    const q = await pool.query("SELECT COALESCE(SUM(CASE WHEN starts_at >= CURRENT_DATE AND plan = 'regular' THEN 2000 WHEN starts_at >= CURRENT_DATE AND plan = 'premium' THEN 4000 ELSE 0 END), 0)::int AS today_kzt, COALESCE(SUM(CASE WHEN starts_at >= date_trunc('month', CURRENT_DATE) AND plan = 'regular' THEN 2000 WHEN starts_at >= date_trunc('month', CURRENT_DATE) AND plan = 'premium' THEN 4000 ELSE 0 END), 0)::int AS month_kzt FROM subscriptions WHERE plan IN ('regular', 'premium')");
+    const q = await pool.query("SELECT COALESCE(SUM(CASE WHEN starts_at >= CURRENT_DATE AND plan = 'regular' THEN 2000 WHEN starts_at >= CURRENT_DATE AND plan = 'premium' THEN 3000 ELSE 0 END), 0)::int AS today_kzt, COALESCE(SUM(CASE WHEN starts_at >= date_trunc('month', CURRENT_DATE) AND plan = 'regular' THEN 2000 WHEN starts_at >= date_trunc('month', CURRENT_DATE) AND plan = 'premium' THEN 3000 ELSE 0 END), 0)::int AS month_kzt FROM subscriptions WHERE plan IN ('regular', 'premium')");
     res.json(q.rows[0]);
   } catch { res.status(500).json({ error: "Stats error" }); }
 });
@@ -419,8 +419,7 @@ app.post("/panel/drivers", adminSessionAuth, async (req, res) => {
   }
 
   const plans = {
-    regular: { days: 15, price: 2000 },
-    premium: { days: 30, price: 4000 },
+    premium: { days: 30, price: 3000 },
     vip: { days: null, price: 0 }
   };
   if (!Object.prototype.hasOwnProperty.call(plans, plan)) {
@@ -709,8 +708,7 @@ app.post("/admin/drivers", adminAuth, async (req, res) => {
   }
 
   const plans = {
-    regular: { days: 15, price: 2000 },
-    premium: { days: 30, price: 4000 },
+    premium: { days: 30, price: 3000 },
     vip: { days: null, price: 0 }
   };
 
@@ -794,8 +792,7 @@ app.get("/api/app/info", (req, res) => {
     whatsapp: "https://wa.me",
     telegram: "https://t.me",
     plans: [
-      { id: "regular", name: "Стандарт (15 күн)", days: 15, price: 2000 },
-      { id: "premium", name: "Премиум (30 күн)", days: 30, price: 4000 }
+      { id: "premium", name: "Стандарт (30 күн)", days: 30, price: 3000 }
     ]
   });
 });
@@ -955,7 +952,7 @@ app.post("/tg-webhook", async (req, res) => {
     botState.delete(chatId);
     return tgApi("sendMessage", {
       chat_id: chatId,
-      text: "👋 Сәлеметсіз бе! **Baukax Taxi Pro** төлем қабылдау боты.\n\n📌 **Тарифтер:**\n• 15 күн — **2 000 ₸**\n• 30 күн — **4 000 ₸**\n\n💳 **Kaspi Gold:** `+7 705 774 9825` (Бауыржан У.)\n\n👇 **1-қадам:** Қосымшадағы **ID кодыңызды** жазып жіберіңіз:",
+      text: "👋 Сәлеметсіз бе! **Baukax Taxi Pro** төлем қабылдау боты.\n\n📌 **Тариф:**\n• 30 күн — **3 000 ₸**\n\n💳 **Kaspi Gold:** `+7 705 774 9825` (Бауыржан У.)\n\n👇 **1-қадам:** Қосымшадағы **ID кодыңызды** жазып жіберіңіз:",
       parse_mode: "Markdown"
     });
   }
@@ -1163,10 +1160,9 @@ app.post("/tg-webhook", async (req, res) => {
 
       // 5. Соманы тексеру (OCR үлкен қаріптегі соманы қалай оқығанын қоса тексеру)
       let days = 0, plan = "", sumKzt = 0;
-      if (/(?<!\d)4\s*0\s*0\s*0(?!\d)/.test(norm)) { days = 30; plan = "premium"; sumKzt = 4000; }
-      else if (/(?<!\d)2\s*0\s*0\s*0(?!\d)/.test(norm)) { days = 15; plan = "regular"; sumKzt = 2000; }
+      if (/(?<!\d)3\s*0\s*0\s*0(?!\d)/.test(norm)) { days = 30; plan = "premium"; sumKzt = 3000; }
       else {
-        return tgApi("sendMessage", { chat_id: chatId, text: `⚠️ **Сома сәйкес емес!** Тек **2 000 ₸** (15 күн) немесе **4 000 ₸** (30 күн) төлемі қабылданады.\n\n🔍 OCR: ${norm.slice(-140)}` });
+        return tgApi("sendMessage", { chat_id: chatId, text: `⚠️ **Сома сәйкес емес!** Тек **3 000 ₸** (30 күн) төлемі қабылданады.\n\n🔍 OCR: ${norm.slice(-140)}` });
       }
 
       const planCode = days === 30 ? "30D" : "15D";
