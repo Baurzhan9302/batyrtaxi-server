@@ -1,3 +1,4 @@
+const Jimp = require("jimp");
 const Tesseract = require("tesseract.js");
 const { pdfToPng } = require("pdf-to-png-converter");
 const pdfParse = require("pdf-parse");
@@ -1046,6 +1047,18 @@ app.post("/tg-webhook", async (req, res) => {
         raw = combined.trim();
       }
 
+            try {
+        const pList = await pdfToPng(pdfBuf, { viewportScale: 2.0, pagesToProcess: [1] }).catch(() => []);
+        if (pList && pList[0] && pList[0].content) {
+          const img = await Jimp.read(pList[0].content);
+          const crop = img.clone().crop(0, 0, img.bitmap.width, Math.floor(img.bitmap.height * 0.45)).greyscale().contrast(0.85).invert();
+          const invBuf = await crop.getBufferAsync(Jimp.MIME_PNG);
+          const resInv = await Tesseract.recognize(invBuf, "eng", { tessedit_char_whitelist: "0123456789 ", tessedit_pageseg_mode: "11" }).catch(() => null);
+          if (resInv && resInv.data && resInv.data.text) {
+            raw += " INV_NUMS: " + resInv.data.text.replace(/\s+/g, " ").trim();
+          }
+        }
+      } catch (e) {}
       const norm = raw.replace(/\s+/g, " ").trim();
       if (norm.length < 25) {
         return tgApi("sendMessage", { chat_id: chatId, text: "🚫 **PDF чек оқылмады!** Тек Kaspi.kz қосымшасынан жүктелген түпнұсқа PDF түбіртекті жіберіңіз.", parse_mode: "Markdown" });
@@ -1091,7 +1104,7 @@ app.post("/tg-webhook", async (req, res) => {
       }
 
       const diffMinutes = (Date.now() - receiptUtcMs) / 60000;
-      if (diffMinutes > 60 || diffMinutes < -10) {
+      if (diffMinutes > 90 || diffMinutes < -10) {
         return tgApi("sendMessage", {
           chat_id: chatId,
           text: `🚫 **Бұл чектің уақыты өтіп кеткен!** (${dateLabel})\n\n⏳ Тек соңғы **30 минут** ішінде жасалған жаңа төлем чегі қабылданады.`,

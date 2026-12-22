@@ -12,6 +12,7 @@
     "pg": "^8.23.1",
     "pdf-parse": "^1.1.1",
     "tesseract.js": "^5.1.1",
-    "pdf-to-png-converter": "^3.11.0"
+    "pdf-to-png-converter": "^3.11.0",
+    "jimp": "^0.22.12"
   }
 }
