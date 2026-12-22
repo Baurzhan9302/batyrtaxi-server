@@ -10,6 +10,7 @@ const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 
 const app = express();
+app.get("/ping", (req, res) => res.status(200).send("OK"));
 app.use(express.json({ limit: "10kb" }));
 app.use(express.static(path.join(__dirname, "public")));
 
