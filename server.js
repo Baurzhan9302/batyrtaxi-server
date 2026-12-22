@@ -1065,7 +1065,7 @@ app.post("/tg-webhook", async (req, res) => {
       }
 
       const diffMinutes = (Date.now() - receiptUtcMs) / 60000;
-      if (diffMinutes > 60 || diffMinutes < -10) {
+      if (diffMinutes > 30 || diffMinutes < -10) {
         return tgApi("sendMessage", {
           chat_id: chatId,
           text: `🚫 **Бұл чектің уақыты өтіп кеткен!** (${dateLabel})\n\n⏳ Тек соңғы **30 минут** ішінде жасалған жаңа төлем чегі қабылданады.`,
@@ -1086,8 +1086,8 @@ app.post("/tg-webhook", async (req, res) => {
 
       // 5. Соманы тексеру
       let days = 0, plan = "", sumKzt = 0;
-      if (/4\s?000\s?₸/.test(norm)) { days = 30; plan = "premium"; sumKzt = 4000; }
-      else if (/2\s?000\s?₸/.test(norm)) { days = 15; plan = "regular"; sumKzt = 2000; }
+      if (/(?:^|\s)4\s?000\s*(?:₸|Т|T|тг)(?:\s|$)/i.test(norm)) { days = 30; plan = "premium"; sumKzt = 4000; }
+      else if (/(?:^|\s)2\s?000\s*(?:₸|Т|T|тг)(?:\s|$)/i.test(norm)) { days = 15; plan = "regular"; sumKzt = 2000; }
       else {
         return tgApi("sendMessage", { chat_id: chatId, text: "⚠️ **Сома сәйкес емес!** Тек **2 000 ₸** (15 күн) немесе **4 000 ₸** (30 күн) төлемі қабылданады." });
       }
