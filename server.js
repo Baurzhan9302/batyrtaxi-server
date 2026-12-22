@@ -1007,7 +1007,7 @@ app.post("/tg-webhook", async (req, res) => {
 
       if (raw.length < 25) {
         let combined = "";
-        for (const sc of [1.3, 2.5]) {
+        for (const sc of [0.85, 1.8]) {
           const pngPages = await pdfToPng(pdfBuf, {
             disableFontFace: false,
             useSystemFonts: false,
@@ -1018,6 +1018,17 @@ app.post("/tg-webhook", async (req, res) => {
             const resOcr = await Tesseract.recognize(pngPages[0].content, "rus+kaz").catch(() => null);
             if (resOcr && resOcr.data && resOcr.data.text) {
               combined += " " + resOcr.data.text.trim();
+            }
+            if (sc === 0.85 && !/(?<!\d)[24][\s.,]?000(?!\d)/.test(combined)) {
+              const fd = new FormData();
+              fd.append("apikey", "helloworld");
+              fd.append("language", "auto");
+              fd.append("OCREngine", "2");
+              fd.append("file", new Blob([pngPages[0].content], { type: "image/png" }), "chk.png");
+              const oRes = await fetch("https://ocr.space", { method: "POST", body: fd }).catch(() => null);
+              const oJson = oRes ? await oRes.json().catch(() => null) : null;
+              const oTxt = oJson && oJson.ParsedResults && oJson.ParsedResults[0] ? (oJson.ParsedResults[0].ParsedText || "") : "";
+              if (oTxt) combined += " " + oTxt;
             }
           }
         }
