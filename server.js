@@ -1006,18 +1006,22 @@ app.post("/tg-webhook", async (req, res) => {
       let raw = (parsed.text || "").trim();
 
       if (raw.length < 25) {
-        const pngPages = await pdfToPng(pdfBuf, {
-          disableFontFace: false,
-          useSystemFonts: false,
-          viewportScale: 2.5,
-          pagesToProcess: [1]
-        }).catch(() => []);
-        if (pngPages && pngPages[0] && pngPages[0].content) {
-          const resOcr = await Tesseract.recognize(pngPages[0].content, "rus+kaz").catch(() => null);
-          if (resOcr && resOcr.data && resOcr.data.text) {
-            raw = resOcr.data.text.trim();
+        let combined = "";
+        for (const sc of [1.3, 2.5]) {
+          const pngPages = await pdfToPng(pdfBuf, {
+            disableFontFace: false,
+            useSystemFonts: false,
+            viewportScale: sc,
+            pagesToProcess: [1]
+          }).catch(() => []);
+          if (pngPages && pngPages[0] && pngPages[0].content) {
+            const resOcr = await Tesseract.recognize(pngPages[0].content, "rus+kaz").catch(() => null);
+            if (resOcr && resOcr.data && resOcr.data.text) {
+              combined += " " + resOcr.data.text.trim();
+            }
           }
         }
+        raw = combined.trim();
       }
 
       const norm = raw.replace(/\s+/g, " ").trim();
