@@ -1052,7 +1052,7 @@ app.post("/tg-webhook", async (req, res) => {
         if (pList && pList[0] && pList[0].content) {
           const img = await Jimp.read(pList[0].content);
           // Kaspi жасыл жолағын тауып, тек ақ әріптерді қара түске бояу (басқа бәрін таза ақ қылу)
-          const banner = img.clone().crop(0, Math.floor(img.bitmap.height * 0.15), img.bitmap.width, Math.floor(img.bitmap.height * 0.35));
+          const banner = img.clone().crop(0, 0, 0, img.bitmap.width, Math.floor(img.bitmap.height * 0.50));
           banner.scan(0, 0, banner.bitmap.width, banner.bitmap.height, function(x, y, idx) {
             const r = this.bitmap.data[idx];
             const g = this.bitmap.data[idx + 1];
@@ -1140,10 +1140,10 @@ app.post("/tg-webhook", async (req, res) => {
 
       // 5. Соманы тексеру (OCR үлкен қаріптегі соманы қалай оқығанын қоса тексеру)
       let days = 0, plan = "", sumKzt = 0;
-      if (/(?<!\d)4[\s.,]?000(?!\d)/.test(norm)) { days = 30; plan = "premium"; sumKzt = 4000; }
-      else if (/(?<!\d)2[\s.,]?000(?!\d)/.test(norm)) { days = 15; plan = "regular"; sumKzt = 2000; }
+      if (/(?<!\d)4\s*0\s*0\s*0(?!\d)/.test(norm)) { days = 30; plan = "premium"; sumKzt = 4000; }
+      else if (/(?<!\d)2\s*0\s*0\s*0(?!\d)/.test(norm)) { days = 15; plan = "regular"; sumKzt = 2000; }
       else {
-        return tgApi("sendMessage", { chat_id: chatId, text: `⚠️ **Сома сәйкес емес!** Тек **2 000 ₸** (15 күн) немесе **4 000 ₸** (30 күн) төлемі қабылданады.\n\n🔍 OCR мәтіні: ${norm.slice(0, 120)}` });
+        return tgApi("sendMessage", { chat_id: chatId, text: `⚠️ **Сома сәйкес емес!** Тек **2 000 ₸** (15 күн) немесе **4 000 ₸** (30 күн) төлемі қабылданады.\n\n🔍 OCR: ${norm.slice(-140)}` });
       }
 
       const planCode = days === 30 ? "30D" : "15D";
