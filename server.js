@@ -965,6 +965,7 @@ app.post("/tg-webhook", async (req, res) => {
       text: `✅ ID қабылданды: \`${text.toLowerCase()}\`\n\n📄 **2-қадам:** Енді Kaspi-ден төлем жасап, **түпнұсқа PDF чекті** осында жіберіңіз (сурет/скриншот қабылданбайды).`,
       parse_mode: "Markdown"
     });
+    return;
   }
 
   if (msg.photo) {
@@ -1003,10 +1004,10 @@ app.post("/tg-webhook", async (req, res) => {
       let raw = (parsed.text || "").trim();
 
       if (raw.length < 25) {
-        for (const eng of ["2", "1"]) {
+        for (const eng of ["2", "3"]) {
           const fd = new FormData();
           fd.append("apikey", "helloworld");
-          fd.append("language", "rus");
+          fd.append("language", "auto");
           fd.append("isOverlayRequired", "false");
           fd.append("scale", "true");
           fd.append("OCREngine", eng);
