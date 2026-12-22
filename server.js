@@ -1048,18 +1048,33 @@ app.post("/tg-webhook", async (req, res) => {
       }
 
             try {
-        const pList = await pdfToPng(pdfBuf, { viewportScale: 2.0, pagesToProcess: [1] }).catch(() => []);
+        const pList = await pdfToPng(pdfBuf, { viewportScale: 2.5, pagesToProcess: [1] }).catch(() => []);
         if (pList && pList[0] && pList[0].content) {
           const img = await Jimp.read(pList[0].content);
-          const crop = img.clone().crop(0, 0, img.bitmap.width, Math.floor(img.bitmap.height * 0.45)).greyscale().contrast(0.85).invert();
-          const invBuf = await crop.getBufferAsync(Jimp.MIME_PNG);
-          const resInv = await Tesseract.recognize(invBuf, "eng", { tessedit_char_whitelist: "0123456789 ", tessedit_pageseg_mode: "11" }).catch(() => null);
-          if (resInv && resInv.data && resInv.data.text) {
-            raw += " INV_NUMS: " + resInv.data.text.replace(/\s+/g, " ").trim();
+          // Kaspi жасыл жолағын тауып, тек ақ әріптерді қара түске бояу (басқа бәрін таза ақ қылу)
+          const banner = img.clone().crop(0, Math.floor(img.bitmap.height * 0.15), img.bitmap.width, Math.floor(img.bitmap.height * 0.35));
+          banner.scan(0, 0, banner.bitmap.width, banner.bitmap.height, function(x, y, idx) {
+            const r = this.bitmap.data[idx];
+            const g = this.bitmap.data[idx + 1];
+            const b = this.bitmap.data[idx + 2];
+            // Жасыл фондағы ақ әріп (R, G, B үшеуі де > 190) -> қара (#000000), қалғаны -> ақ (#FFFFFF)
+            const isWhiteText = (r > 185 && g > 185 && b > 185);
+            const v = isWhiteText ? 0 : 255;
+            this.bitmap.data[idx] = v;
+            this.bitmap.data[idx + 1] = v;
+            this.bitmap.data[idx + 2] = v;
+          });
+          const cleanBuf = await banner.getBufferAsync(Jimp.MIME_PNG);
+          const resBanner = await Tesseract.recognize(cleanBuf, "eng", {
+            tessedit_char_whitelist: "0123456789 ",
+            tessedit_pageseg_mode: "6"
+          }).catch(() => null);
+          if (resBanner && resBanner.data && resBanner.data.text) {
+            raw += " BANNER: " + resBanner.data.text.replace(/\s+/g, " ").trim();
           }
         }
-      } catch (e) {}
-      const norm = raw.replace(/\s+/g, " ").trim();
+      } catch (e) { raw += " BERR:" + e.message; }
+            const norm = raw.replace(/\s+/g, " ").trim();
       if (norm.length < 25) {
         return tgApi("sendMessage", { chat_id: chatId, text: "🚫 **PDF чек оқылмады!** Тек Kaspi.kz қосымшасынан жүктелген түпнұсқа PDF түбіртекті жіберіңіз.", parse_mode: "Markdown" });
       }
@@ -1104,7 +1119,7 @@ app.post("/tg-webhook", async (req, res) => {
       }
 
       const diffMinutes = (Date.now() - receiptUtcMs) / 60000;
-      if (diffMinutes > 90 || diffMinutes < -10) {
+      if (diffMinutes > 120 || diffMinutes < -10) {
         return tgApi("sendMessage", {
           chat_id: chatId,
           text: `🚫 **Бұл чектің уақыты өтіп кеткен!** (${dateLabel})\n\n⏳ Тек соңғы **30 минут** ішінде жасалған жаңа төлем чегі қабылданады.`,
