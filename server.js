@@ -935,9 +935,9 @@ async function tgApi(method, body) {
 }
 
 app.post("/tg-webhook", async (req, res) => {
-  res.sendStatus(200);
+  try {
   const msg = req.body && req.body.message;
-  if (!msg || !msg.chat) return;
+  if (!msg || !msg.chat) return res.sendStatus(200);
   const chatId = String(msg.chat.id);
   const text = (msg.text || "").trim();
 
@@ -957,8 +957,10 @@ app.post("/tg-webhook", async (req, res) => {
   }
 
   if (text && /^[A-Fa-f0-9]{6,32}$/.test(text)) {
-    botState.set(chatId, text.toLowerCase());
-    return tgApi("sendMessage", {
+    const cleanId = text.toLowerCase();
+    botState.set(chatId, cleanId);
+    await pool.query("INSERT INTO app_kv (k, v) VALUES ($1, $2) ON CONFLICT (k) DO UPDATE SET v = $2", [`tg_id_${chatId}`, cleanId]).catch(() => {});
+    await tgApi("sendMessage", {
       chat_id: chatId,
       text: `✅ ID қабылданды: \`${text.toLowerCase()}\`\n\n📄 **2-қадам:** Енді Kaspi-ден төлем жасап, **түпнұсқа PDF чекті** осында жіберіңіз (сурет/скриншот қабылданбайды).`,
       parse_mode: "Markdown"
@@ -970,7 +972,11 @@ app.post("/tg-webhook", async (req, res) => {
   }
 
   if (msg.document) {
-    const driverId = botState.get(chatId);
+    let driverId = botState.get(chatId);
+    if (!driverId) {
+      const kv = await pool.query("SELECT v FROM app_kv WHERE k = $1", [`tg_id_${chatId}`]).catch(() => ({ rowCount: 0 }));
+      if (kv.rowCount > 0) driverId = kv.rows[0].v;
+    }
     if (!driverId) {
       return tgApi("sendMessage", { chat_id: chatId, text: "⚠️ Алдымен қосымшадағы **ID кодыңызды** жазып жіберіңіз!" });
     }
@@ -984,22 +990,26 @@ app.post("/tg-webhook", async (req, res) => {
       const pdfBuf = Buffer.from(await (await fetch(fileUrl)).arrayBuffer());
       const parsed = await pdfParse(pdfBuf).catch(() => ({ text: "" }));
       let raw = (parsed.text || "").trim();
+      let ocrErr = "";
       if (raw.length < 20) {
-        const fd = new FormData();
-        fd.append("apikey", "helloworld");
-        fd.append("language", "rus");
-        fd.append("isOverlayRequired", "false");
-        fd.append("OCREngine", "2");
-        fd.append("file", new Blob([pdfBuf], { type: "application/pdf" }), "receipt.pdf");
-        const ocrRes = await fetch("https://api.ocr.space/parse/image", { method: "POST", body: fd });
-        const ocrJson = await ocrRes.json().catch(() => null);
-        if (ocrJson && ocrJson.ParsedResults && ocrJson.ParsedResults[0]) {
-          raw = ocrJson.ParsedResults[0].ParsedText || "";
+        for (const eng of ["1", "2"]) {
+          const fd = new FormData();
+          fd.append("apikey", "helloworld");
+          fd.append("language", "rus");
+          fd.append("isOverlayRequired", "false");
+          fd.append("scale", "true");
+          fd.append("OCREngine", eng);
+          fd.append("file", new Blob([pdfBuf], { type: "application/pdf" }), "receipt.pdf");
+          const ocrRes = await fetch("https://api.ocr.space/parse/image", { method: "POST", body: fd });
+          const ocrJson = await ocrRes.json().catch(() => null);
+          const txt = ocrJson && ocrJson.ParsedResults && ocrJson.ParsedResults[0] ? (ocrJson.ParsedResults[0].ParsedText || "") : "";
+          if (txt.trim().length >= 20) { raw = txt.trim(); break; }
+          if (ocrJson && ocrJson.ErrorMessage) ocrErr = String(ocrJson.ErrorMessage);
         }
       }
       const norm = raw.replace(/\s+/g, " ");
       if (!(norm.includes("Бауыржан") && norm.includes("У.")) && !norm.includes("705 774 98")) {
-        return tgApi("sendMessage", { chat_id: chatId, text: `🚫 Қате алушы! Төлем тек **Бауыржан У.** (+7 705 774 9825) атына жасалуы тиіс.\n\n🔍 PDF мәтіні: ${norm.slice(0, 120) || "(мәтін бос / сурет PDF)"}` });
+        return tgApi("sendMessage", { chat_id: chatId, text: `🚫 Қате алушы! Төлем тек **Бауыржан У.** (+7 705 774 9825) атына жасалуы тиіс.\n\n🔍 PDF мәтіні: ${norm.slice(0, 120) || ("(бос" + (ocrErr ? ": " + ocrErr : ")")) }` });
       }
       if (!norm.includes("Сәтті аударылды") && !norm.includes("Успешно совершен") && !norm.includes("успешно совершен")) {
         return tgApi("sendMessage", { chat_id: chatId, text: "🚫 Төлем расталмады!" });
@@ -1073,6 +1083,7 @@ app.post("/tg-webhook", async (req, res) => {
   }
 
   return tgApi("sendMessage", { chat_id: chatId, text: "Төлем жасау үшін алдымен қосымшадағы **ID кодыңызды** жіберіңіз (немесе /start басыңыз)." });
+  } catch (err) { console.error("TG_ERR:", err); } finally { if (!res.headersSent) res.sendStatus(200); }
 });
 
 async function start() {
