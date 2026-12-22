@@ -1007,7 +1007,7 @@ app.post("/tg-webhook", async (req, res) => {
 
       if (raw.length < 25) {
         let combined = "";
-        for (const sc of [0.85, 1.8]) {
+        for (const sc of [0.5, 1.8]) {
           const pngPages = await pdfToPng(pdfBuf, {
             disableFontFace: false,
             useSystemFonts: false,
@@ -1019,7 +1019,7 @@ app.post("/tg-webhook", async (req, res) => {
             if (resOcr && resOcr.data && resOcr.data.text) {
               combined += " " + resOcr.data.text.trim();
             }
-            if (sc === 0.85 && !/(?<!\d)[24][\s.,]?000(?!\d)/.test(combined)) {
+            if (sc === 0.5 && !/(?<!\d)[24][\s.,]?000(?!\d)/.test(combined)) {
               const fd = new FormData();
               fd.append("apikey", "helloworld");
               fd.append("language", "auto");
@@ -1080,7 +1080,7 @@ app.post("/tg-webhook", async (req, res) => {
       }
 
       const diffMinutes = (Date.now() - receiptUtcMs) / 60000;
-      if (diffMinutes > 45 || diffMinutes < -10) {
+      if (diffMinutes > 60 || diffMinutes < -10) {
         return tgApi("sendMessage", {
           chat_id: chatId,
           text: `🚫 **Бұл чектің уақыты өтіп кеткен!** (${dateLabel})\n\n⏳ Тек соңғы **30 минут** ішінде жасалған жаңа төлем чегі қабылданады.`,
