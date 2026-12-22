@@ -972,6 +972,9 @@ app.post("/tg-webhook", async (req, res) => {
   }
 
   if (msg.document) {
+    if (msg.forward_date || msg.forward_origin || msg.forward_from || msg.forward_from_chat) {
+      return tgApi("sendMessage", { chat_id: chatId, text: "🚫 **Пересланный чек қабылданбайды!**\n\nKaspi қосымшасынан «Квитанцияны жіберу» батырмасын басып, тікелей осы ботқа жіберіңіз.", parse_mode: "Markdown" });
+    }
     let driverId = botState.get(chatId);
     if (!driverId) {
       const kv = await pool.query("SELECT v FROM app_kv WHERE k = $1", [`tg_id_${chatId}`]).catch(() => ({ rowCount: 0 }));
@@ -980,17 +983,23 @@ app.post("/tg-webhook", async (req, res) => {
     if (!driverId) {
       return tgApi("sendMessage", { chat_id: chatId, text: "⚠️ Алдымен қосымшадағы **ID кодыңызды** жазып жіберіңіз!" });
     }
-    if (!String(msg.document.mime_type || "").includes("pdf")) {
-      return tgApi("sendMessage", { chat_id: chatId, text: "⚠️ Тек Kaspi **PDF** чек файлын жіберіңіз!" });
+    const mime = String(msg.document.mime_type || "").toLowerCase();
+    const fname = String(msg.document.file_name || "").toLowerCase();
+    if (!mime.includes("pdf") || !fname.endsWith(".pdf")) {
+      return tgApi("sendMessage", { chat_id: chatId, text: "⚠️ Тек Kaspi **PDF** түбіртегі қабылданады (сурет/скриншот жарамсыз)!" });
     }
     try {
       const tok = process.env.BOT_TOKEN;
       const fInfo = await tgApi("getFile", { file_id: msg.document.file_id });
       const fileUrl = `${TG_API}/file/bot${tok}/${fInfo.result.file_path}`;
       const pdfBuf = Buffer.from(await (await fetch(fileUrl)).arrayBuffer());
-      const parsed = await pdfParse(pdfBuf).catch(() => ({ text: "" }));
+
+      // 1. PDF метадеректерін тексеру (жалған PDF / суреттен конверттелген файлды сүзу)
+      const pdfHead = pdfBuf.slice(0, 4096).toString("latin1");
+      const parsed = await pdfParse(pdfBuf).catch(() => ({ text: "", info: {} }));
+      const metaStr = JSON.stringify(parsed.info || {}) + " " + pdfHead;
       let raw = (parsed.text || "").trim();
-      let ocrErr = "";
+
       if (raw.length < 20) {
         for (const eng of ["1", "2"]) {
           const fd = new FormData();
@@ -1000,36 +1009,65 @@ app.post("/tg-webhook", async (req, res) => {
           fd.append("scale", "true");
           fd.append("OCREngine", eng);
           fd.append("file", new Blob([pdfBuf], { type: "application/pdf" }), "receipt.pdf");
-          const ocrRes = await fetch("https://api.ocr.space/parse/image", { method: "POST", body: fd });
+          const ocrRes = await fetch("https://ocr.space", { method: "POST", body: fd });
           const ocrJson = await ocrRes.json().catch(() => null);
           const txt = ocrJson && ocrJson.ParsedResults && ocrJson.ParsedResults[0] ? (ocrJson.ParsedResults[0].ParsedText || "") : "";
           if (txt.trim().length >= 20) { raw = txt.trim(); break; }
-          if (ocrJson && ocrJson.ErrorMessage) ocrErr = String(ocrJson.ErrorMessage);
         }
       }
-      const norm = raw.replace(/\s+/g, " ");
-      if (!(norm.includes("Бауыржан") && norm.includes("У.")) && !norm.includes("705 774 98")) {
-        return tgApi("sendMessage", { chat_id: chatId, text: `🚫 Қате алушы! Төлем тек **Бауыржан У.** (+7 705 774 9825) атына жасалуы тиіс.\n\n🔍 PDF мәтіні: ${norm.slice(0, 120) || ("(бос" + (ocrErr ? ": " + ocrErr : ")")) }` });
+
+      const norm = raw.replace(/\s+/g, " ").trim();
+      if (norm.length < 20) {
+        return tgApi("sendMessage", { chat_id: chatId, text: "🚫 **PDF чек оқылмады!** Тек Kaspi.kz қосымшасынан жүктелген түпнұсқа PDF түбіртекті жіберіңіз.", parse_mode: "Markdown" });
       }
-      if (!norm.includes("Сәтті аударылды") && !norm.includes("Успешно совершен") && !norm.includes("успешно совершен")) {
-        return tgApi("sendMessage", { chat_id: chatId, text: "🚫 Төлем расталмады!" });
+
+      // 2. Алушыны тексеру: Бауыржан У.
+      const hasRecipient = /Бауыржан\s+У\.?/i.test(norm) || /705\s*774\s*98\s*25/.test(norm);
+      if (!hasRecipient) {
+        return tgApi("sendMessage", { chat_id: chatId, text: "🚫 **Қате алушы!**\nТөлем тек **Бауыржан У.** (+7 705 774 9825) атына жасалуы тиіс.", parse_mode: "Markdown" });
       }
+
+      // 3. Kaspi төлем статусын тексеру
+      const hasKaspi = /kaspi|каспи|түбіртек|квитанция/i.test(norm + " " + metaStr);
+      const hasSuccess = /(сәтті\s*аударылды|аударым\s*сәтті|успешно\s*совершен|перевод\s*успешно|сәтті\s*орындалды)/i.test(norm);
+      if (!hasKaspi || !hasSuccess) {
+        return tgApi("sendMessage", { chat_id: chatId, text: `🚫 **Төлем расталмады!** Тек сәтті жасалған Kaspi аударым чегі қабылданады.\n\n🔍 Танылған мәтін: ${norm.slice(0, 140)}` });
+      }
+
+      // 4. Чек уақытын тексеру (тек соңғы 30 минут ішінде жасалған жаңа чек өтеді)
+      const dtMatch = norm.match(/(\d{2})\.(\d{2})\.(\d{4})\s+(\d{2}):(\d{2})/);
+      if (!dtMatch) {
+        return tgApi("sendMessage", { chat_id: chatId, text: "🚫 **Чек уақыты табылмады!** Түпнұсқа Kaspi PDF түбіртегін жіберіңіз." });
+      }
+      const [, dd, mm, yyyy, hh, min] = dtMatch;
+      // Қазақстан уақыты (UTC+5) бойынша чек уақытын есептеу
+      const receiptUtcMs = Date.UTC(Number(yyyy), Number(mm) - 1, Number(dd), Number(hh) - 5, Number(min), 0);
+      const diffMinutes = (Date.now() - receiptUtcMs) / 60000;
+      if (diffMinutes > 30 || diffMinutes < -10) {
+        return tgApi("sendMessage", {
+          chat_id: chatId,
+          text: `🚫 **Бұл чектің уақыты өтіп кеткен!** (${dd}.${mm}.${yyyy} ${hh}:${min})\n\n⏳ Тек соңғы **30 минут** ішінде жасалған жаңа төлем чегі қабылданады.`,
+          parse_mode: "Markdown"
+        });
+      }
+
+      // 5. Түбіртек нөмірін тексеру (қайта қолдануға тыйым)
       const recMatch = norm.match(/(?:Түбіртек|Квитанция|№)\s*№?\s*([0-9\s]{12,25})/i);
       const receiptNo = recMatch ? recMatch[1].replace(/\s+/g, "") : "";
       if (!receiptNo || receiptNo.length < 12) {
-        return tgApi("sendMessage", { chat_id: chatId, text: "🚫 Түбіртек нөмірі табылмады. Түпнұсқа Kaspi PDF жіберіңіз." });
+        return tgApi("sendMessage", { chat_id: chatId, text: "🚫 **Түбіртек нөмірі табылмады!** Түпнұсқа Kaspi PDF жіберіңіз." });
       }
-
       const used = await pool.query("SELECT receipt_no FROM used_receipts WHERE receipt_no = $1", [receiptNo]);
       if (used.rowCount > 0) {
         return tgApi("sendMessage", { chat_id: chatId, text: "🚫 **Бұл чек бұрын қолданылған!** Жаңа төлем чегін жіберіңіз." });
       }
 
+      // 6. Соманы тексеру
       let days = 0, plan = "", sumKzt = 0;
       if (/4\s?000\s?₸/.test(norm)) { days = 30; plan = "premium"; sumKzt = 4000; }
       else if (/2\s?000\s?₸/.test(norm)) { days = 15; plan = "regular"; sumKzt = 2000; }
       else {
-        return tgApi("sendMessage", { chat_id: chatId, text: "⚠️ Сома сәйкес емес! Тек **2 000 ₸** (15 күн) немесе **4 000 ₸** (30 күн) төлемі қабылданады." });
+        return tgApi("sendMessage", { chat_id: chatId, text: "⚠️ **Сома сәйкес емес!** Тек **2 000 ₸** (15 күн) немесе **4 000 ₸** (30 күн) төлемі қабылданады." });
       }
 
       const planCode = days === 30 ? "30D" : "15D";
