@@ -1052,29 +1052,32 @@ app.post("/tg-webhook", async (req, res) => {
         if (pList && pList[0] && pList[0].content) {
           const img = await Jimp.read(pList[0].content);
           const w = img.bitmap.width;
-          const h = Math.floor(img.bitmap.height * 0.50);
+          const h = img.bitmap.height;
           const data = img.bitmap.data;
-          // Тек үстіңгі 50% бөліктегі жасыл фондағы ақ әріптерді қара (#000), қалғанын ақ (#FFF) қылу
+          // 1. Суреттің 18% - 48% аралығын (дәл жасыл жолақ тұрған аймақ) ғана тексеру
+          const yStart = Math.floor(h * 0.18);
+          const yEnd = Math.floor(h * 0.48);
           for (let y = 0; y < h; y++) {
             for (let x = 0; x < w; x++) {
               const idx = (y * w + x) * 4;
-              const r = data[idx], g = data[idx + 1], b = data[idx + 2];
-              const isWhiteText = (r > 180 && g > 180 && b > 180);
-              const v = isWhiteText ? 0 : 255;
-              data[idx] = v; data[idx + 1] = v; data[idx + 2] = v;
+              if (y >= yStart && y <= yEnd) {
+                const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+                // Жасыл фон (g > r + 20) -> ақ (255), жасыл жолақ ішіндегі ақ әріп (r>180 && g>180 && b>180) -> қара (0)
+                const isWhiteOnGreen = (r > 180 && g > 180 && b > 180);
+                const v = isWhiteOnGreen ? 0 : 255;
+                data[idx] = v; data[idx + 1] = v; data[idx + 2] = v;
+              } else {
+                data[idx] = 255; data[idx + 1] = 255; data[idx + 2] = 255;
+              }
             }
-          }
-          // Астыңғы 50% бөлікті таза ақ қылу (тек сома жолағын оқу үшін)
-          for (let i = h * w * 4; i < data.length; i += 4) {
-            data[i] = 255; data[i + 1] = 255; data[i + 2] = 255;
           }
           const cleanBuf = await img.getBufferAsync(Jimp.MIME_PNG);
           const resBanner = await Tesseract.recognize(cleanBuf, "eng", {
             tessedit_char_whitelist: "0123456789 ",
-            tessedit_pageseg_mode: "6"
+            tessedit_pageseg_mode: "11"
           }).catch(() => null);
           if (resBanner && resBanner.data && resBanner.data.text) {
-            raw += " BANNER: " + resBanner.data.text.replace(/\s+/g, " ").trim();
+            raw += " BANNER:" + resBanner.data.text.replace(/\s+/g, " ").trim();
           }
         }
       } catch (e) { raw += " BERR:" + e.message; }
