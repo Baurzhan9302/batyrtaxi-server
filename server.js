@@ -1007,29 +1007,40 @@ app.post("/tg-webhook", async (req, res) => {
 
       if (raw.length < 25) {
         let combined = "";
-        for (const sc of [0.5, 1.8]) {
-          const pngPages = await pdfToPng(pdfBuf, {
-            disableFontFace: false,
-            useSystemFonts: false,
-            viewportScale: sc,
-            pagesToProcess: [1]
-          }).catch(() => []);
-          if (pngPages && pngPages[0] && pngPages[0].content) {
-            const resOcr = await Tesseract.recognize(pngPages[0].content, "rus+kaz").catch(() => null);
-            if (resOcr && resOcr.data && resOcr.data.text) {
-              combined += " " + resOcr.data.text.trim();
-            }
-            if (sc === 0.5 && !/(?<!\d)[24][\s.,]?000(?!\d)/.test(combined)) {
-              const fd = new FormData();
-              fd.append("apikey", "helloworld");
-              fd.append("language", "auto");
-              fd.append("OCREngine", "2");
-              fd.append("file", new Blob([pngPages[0].content], { type: "image/png" }), "chk.png");
-              const oRes = await fetch("https://ocr.space", { method: "POST", body: fd }).catch(() => null);
-              const oJson = oRes ? await oRes.json().catch(() => null) : null;
-              const oTxt = oJson && oJson.ParsedResults && oJson.ParsedResults[0] ? (oJson.ParsedResults[0].ParsedText || "") : "";
-              if (oTxt) combined += " " + oTxt;
-            }
+        const pngPages = await pdfToPng(pdfBuf, {
+          disableFontFace: false,
+          useSystemFonts: false,
+          viewportScale: 2.0,
+          pagesToProcess: [1]
+        }).catch(() => []);
+
+        if (pngPages && pngPages[0] && pngPages[0].content) {
+          const imgBuf = pngPages[0].content;
+          // 1. Негізгі мәтінді оқу (Алушы, Уақыт, Түбіртек №)
+          const resMain = await Tesseract.recognize(imgBuf, "rus+kaz").catch(() => null);
+          if (resMain && resMain.data && resMain.data.text) {
+            combined += " " + resMain.data.text.trim();
+          }
+          // 2. Тек цифрлар режимі (Үлкен жасыл жолақтағы 2 000 / 4 000 сомасын 100% тану үшін)
+          const resDigits = await Tesseract.recognize(imgBuf, "eng", {
+            tessedit_char_whitelist: "0123456789",
+            tessedit_pageseg_mode: "11"
+          }).catch(() => null);
+          if (resDigits && resDigits.data && resDigits.data.text) {
+            combined += " DIGITS: " + resDigits.data.text.replace(/\s+/g, " ").trim();
+          }
+          // 3. Резервтік OCR API (нақты endpoint)
+          if (!/(?<!\d)[24]\s?000(?!\d)/.test(combined)) {
+            const fd = new FormData();
+            fd.append("apikey", "helloworld");
+            fd.append("language", "rus");
+            fd.append("OCREngine", "2");
+            fd.append("file", new Blob([imgBuf], { type: "image/png" }), "chk.png");
+            const apiUrl = ["https://ocr.space", "/parse/image"].join("");
+            const oRes = await fetch(apiUrl, { method: "POST", body: fd }).catch(() => null);
+            const oJson = oRes ? await oRes.json().catch(() => null) : null;
+            const oTxt = oJson && oJson.ParsedResults && oJson.ParsedResults[0] ? (oJson.ParsedResults[0].ParsedText || "") : "";
+            if (oTxt) combined += " " + oTxt;
           }
         }
         raw = combined.trim();
