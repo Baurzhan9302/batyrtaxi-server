@@ -1,3 +1,5 @@
+const Tesseract = require("tesseract.js");
+const { pdfToPng } = require("pdf-to-png-converter");
 const pdfParse = require("pdf-parse");
 const express = require("express");
 const { Pool } = require("pg");
@@ -1004,18 +1006,17 @@ app.post("/tg-webhook", async (req, res) => {
       let raw = (parsed.text || "").trim();
 
       if (raw.length < 25) {
-        for (const eng of ["2", "3"]) {
-          const fd = new FormData();
-          fd.append("apikey", "helloworld");
-          fd.append("language", "auto");
-          fd.append("isOverlayRequired", "false");
-          fd.append("scale", "true");
-          fd.append("OCREngine", eng);
-          fd.append("file", new Blob([pdfBuf], { type: "application/pdf" }), "receipt.pdf");
-          const ocrRes = await fetch("https://ocr.space", { method: "POST", body: fd });
-          const ocrJson = await ocrRes.json().catch(() => null);
-          const txt = ocrJson && ocrJson.ParsedResults && ocrJson.ParsedResults[0] ? (ocrJson.ParsedResults[0].ParsedText || "") : "";
-          if (txt.trim().length >= 25) { raw = txt.trim(); break; }
+        const pngPages = await pdfToPng(pdfBuf, {
+          disableFontFace: false,
+          useSystemFonts: false,
+          viewportScale: 2.5,
+          pagesToProcess: [1]
+        }).catch(() => []);
+        if (pngPages && pngPages[0] && pngPages[0].content) {
+          const resOcr = await Tesseract.recognize(pngPages[0].content, "rus+kaz").catch(() => null);
+          if (resOcr && resOcr.data && resOcr.data.text) {
+            raw = resOcr.data.text.trim();
+          }
         }
       }
 
