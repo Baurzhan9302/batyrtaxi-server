@@ -1021,7 +1021,7 @@ app.post("/tg-webhook", async (req, res) => {
 
       const norm = raw.replace(/\s+/g, " ").trim();
       if (norm.length < 25) {
-        return tgApi("sendMessage", { chat_id: chatId, text: "🚫 **PDF чек оқылмады!** Kaspi.kz қосымшасынан түпнұсқа PDF түбіртекті қайта жүктеп жіберіңіз.", parse_mode: "Markdown" });
+        return tgApi("sendMessage", { chat_id: chatId, text: "🚫 **PDF чек оқылмады!**\n🔍 Себебі: ${typeof ocrJson !== "undefined" && ocrJson ? JSON.stringify(ocrJson).slice(0, 180) : "OCR жауап бермеді"}", parse_mode: "Markdown" });
       }
 
       // 1. Алушыны тексеру: Бауыржан У.
