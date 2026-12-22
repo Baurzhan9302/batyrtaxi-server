@@ -1051,20 +1051,24 @@ app.post("/tg-webhook", async (req, res) => {
         const pList = await pdfToPng(pdfBuf, { viewportScale: 2.5, pagesToProcess: [1] }).catch(() => []);
         if (pList && pList[0] && pList[0].content) {
           const img = await Jimp.read(pList[0].content);
-          // Kaspi жасыл жолағын тауып, тек ақ әріптерді қара түске бояу (басқа бәрін таза ақ қылу)
-          const banner = img.clone().crop(0, 0, 0, img.bitmap.width, Math.floor(img.bitmap.height * 0.50));
-          banner.scan(0, 0, banner.bitmap.width, banner.bitmap.height, function(x, y, idx) {
-            const r = this.bitmap.data[idx];
-            const g = this.bitmap.data[idx + 1];
-            const b = this.bitmap.data[idx + 2];
-            // Жасыл фондағы ақ әріп (R, G, B үшеуі де > 190) -> қара (#000000), қалғаны -> ақ (#FFFFFF)
-            const isWhiteText = (r > 185 && g > 185 && b > 185);
-            const v = isWhiteText ? 0 : 255;
-            this.bitmap.data[idx] = v;
-            this.bitmap.data[idx + 1] = v;
-            this.bitmap.data[idx + 2] = v;
-          });
-          const cleanBuf = await banner.getBufferAsync(Jimp.MIME_PNG);
+          const w = img.bitmap.width;
+          const h = Math.floor(img.bitmap.height * 0.50);
+          const data = img.bitmap.data;
+          // Тек үстіңгі 50% бөліктегі жасыл фондағы ақ әріптерді қара (#000), қалғанын ақ (#FFF) қылу
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              const idx = (y * w + x) * 4;
+              const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+              const isWhiteText = (r > 180 && g > 180 && b > 180);
+              const v = isWhiteText ? 0 : 255;
+              data[idx] = v; data[idx + 1] = v; data[idx + 2] = v;
+            }
+          }
+          // Астыңғы 50% бөлікті таза ақ қылу (тек сома жолағын оқу үшін)
+          for (let i = h * w * 4; i < data.length; i += 4) {
+            data[i] = 255; data[i + 1] = 255; data[i + 2] = 255;
+          }
+          const cleanBuf = await img.getBufferAsync(Jimp.MIME_PNG);
           const resBanner = await Tesseract.recognize(cleanBuf, "eng", {
             tessedit_char_whitelist: "0123456789 ",
             tessedit_pageseg_mode: "6"
