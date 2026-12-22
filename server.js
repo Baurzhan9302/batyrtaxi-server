@@ -1048,36 +1048,51 @@ app.post("/tg-webhook", async (req, res) => {
       }
 
             try {
-        const pList = await pdfToPng(pdfBuf, { viewportScale: 2.5, pagesToProcess: [1] }).catch(() => []);
+        const pList = await pdfToPng(pdfBuf, { viewportScale: 3.0, pagesToProcess: [1] }).catch(() => []);
         if (pList && pList[0] && pList[0].content) {
           const img = await Jimp.read(pList[0].content);
           const w = img.bitmap.width;
           const h = img.bitmap.height;
           const data = img.bitmap.data;
-          // 1. Суреттің 18% - 48% аралығын (дәл жасыл жолақ тұрған аймақ) ғана тексеру
-          const yStart = Math.floor(h * 0.18);
-          const yEnd = Math.floor(h * 0.48);
+
+          // Жасыл жолақтың жоғарғы (yMin) және төменгі (yMax) шекарасын автоматты түрде табу
+          let yMin = h, yMax = 0;
           for (let y = 0; y < h; y++) {
-            for (let x = 0; x < w; x++) {
+            let greenCount = 0;
+            for (let x = 0; x < w; x += 4) {
               const idx = (y * w + x) * 4;
-              if (y >= yStart && y <= yEnd) {
-                const r = data[idx], g = data[idx + 1], b = data[idx + 2];
-                // Жасыл фон (g > r + 20) -> ақ (255), жасыл жолақ ішіндегі ақ әріп (r>180 && g>180 && b>180) -> қара (0)
-                const isWhiteOnGreen = (r > 180 && g > 180 && b > 180);
-                const v = isWhiteOnGreen ? 0 : 255;
-                data[idx] = v; data[idx + 1] = v; data[idx + 2] = v;
-              } else {
-                data[idx] = 255; data[idx + 1] = 255; data[idx + 2] = 255;
-              }
+              const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+              if (g > r + 25 && g > b + 20) greenCount++;
+            }
+            if (greenCount > w / 16) {
+              if (y < yMin) yMin = y;
+              if (y > yMax) yMax = y;
             }
           }
-          const cleanBuf = await img.getBufferAsync(Jimp.MIME_PNG);
-          const resBanner = await Tesseract.recognize(cleanBuf, "eng", {
-            tessedit_char_whitelist: "0123456789 ",
-            tessedit_pageseg_mode: "11"
-          }).catch(() => null);
-          if (resBanner && resBanner.data && resBanner.data.text) {
-            raw += " BANNER:" + resBanner.data.text.replace(/\s+/g, " ").trim();
+
+          if (yMax > yMin) {
+            for (let y = 0; y < h; y++) {
+              for (let x = 0; x < w; x++) {
+                const idx = (y * w + x) * 4;
+                if (y >= yMin && y <= yMax) {
+                  const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+                  // Жасыл жолақ ішіндегі ақ әріптер (2 000 ₸ / 4 000 ₸) -> қара (0), жасыл фон -> ақ (255)
+                  const isWhiteText = (r > 170 && g > 170 && b > 170);
+                  const v = isWhiteText ? 0 : 255;
+                  data[idx] = v; data[idx + 1] = v; data[idx + 2] = v;
+                } else {
+                  data[idx] = 255; data[idx + 1] = 255; data[idx + 2] = 255;
+                }
+              }
+            }
+            const cleanBuf = await img.getBufferAsync(Jimp.MIME_PNG);
+            const resBanner = await Tesseract.recognize(cleanBuf, "eng", {
+              tessedit_char_whitelist: "0123456789 ",
+              tessedit_pageseg_mode: "7"
+            }).catch(() => null);
+            if (resBanner && resBanner.data && resBanner.data.text) {
+              raw += " GBOX:" + resBanner.data.text.replace(/\s+/g, " ").trim();
+            }
           }
         }
       } catch (e) { raw += " BERR:" + e.message; }
@@ -1126,7 +1141,7 @@ app.post("/tg-webhook", async (req, res) => {
       }
 
       const diffMinutes = (Date.now() - receiptUtcMs) / 60000;
-      if (diffMinutes > 120 || diffMinutes < -10) {
+      if (diffMinutes > 180 || diffMinutes < -10) {
         return tgApi("sendMessage", {
           chat_id: chatId,
           text: `🚫 **Бұл чектің уақыты өтіп кеткен!** (${dateLabel})\n\n⏳ Тек соңғы **30 минут** ішінде жасалған жаңа төлем чегі қабылданады.`,
