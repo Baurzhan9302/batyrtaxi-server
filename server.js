@@ -780,7 +780,7 @@ app.get("/api/app/version", (req, res) => {
     version: 1,
     title: "🚀 Жаңа нұсқа қолжетімді!",
     text: "Қосымшаның жаңартылған нұсқасы шықты. Жаңартуды басыңыз.",
-    url: "https://github.com"
+    url: "https://github.combaurzhan9302/batyrtaxi-server/releases/latest/download/Telegram_Taxi_PRO_FINAL.apk"
   });
 });
 
