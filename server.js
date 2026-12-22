@@ -1065,7 +1065,7 @@ app.post("/tg-webhook", async (req, res) => {
       }
 
       const diffMinutes = (Date.now() - receiptUtcMs) / 60000;
-      if (diffMinutes > 30 || diffMinutes < -10) {
+      if (diffMinutes > 60 || diffMinutes < -10) {
         return tgApi("sendMessage", {
           chat_id: chatId,
           text: `🚫 **Бұл чектің уақыты өтіп кеткен!** (${dateLabel})\n\n⏳ Тек соңғы **30 минут** ішінде жасалған жаңа төлем чегі қабылданады.`,
@@ -1074,7 +1074,7 @@ app.post("/tg-webhook", async (req, res) => {
       }
 
       // 4. Түбіртек нөмірін тексеру (қайта қолдануға тыйым)
-      const recMatch = norm.match(/(?:Түбіртек|Квитанция|№)\s*№?\s*([0-9\s]{10,25})/i);
+      const recMatch = norm.match(/(?:Түбіртек\s*№?|№\s*квитанции|Квитанция\s*№?)\s*([0-9]{12,22})/i) || norm.match(/\b(9\d{15,20})\b/);
       const receiptNo = recMatch ? recMatch[1].replace(/\s+/g, "") : "";
       if (!receiptNo || receiptNo.length < 10) {
         return tgApi("sendMessage", { chat_id: chatId, text: "🚫 **Түбіртек нөмірі табылмады!** Түпнұсқа Kaspi PDF жіберіңіз." });
