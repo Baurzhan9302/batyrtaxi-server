@@ -777,7 +777,7 @@ app.post("/admin/drivers", adminAuth, async (req, res) => {
 
 app.get("/api/app/version", (req, res) => {
   res.json({
-    version: 1,
+    version: 2,
     title: "🚀 Жаңа нұсқа қолжетімді!",
     text: "Қосымшаның жаңартылған нұсқасы шықты. Жаңартуды басыңыз.",
     url: "https://github.com/baurzhan9302/batyrtaxi-server/releases/latest/download/Telegram_Taxi_PRO_FINAL.apk"
