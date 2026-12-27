@@ -213,6 +213,14 @@ async function driverSessionAuth(req, res, next) {
   }
 }
 
+function calcSubDays(row) {
+  if (!row || !row.expires_at || row.plan === "vip") return { days_left: -1, total_days: -1 };
+  const exp = new Date(row.expires_at).getTime();
+  const left = Math.max(0, Math.ceil((exp - Date.now()) / 86400000));
+  const st = row.starts_at ? new Date(row.starts_at).getTime() : (exp - left * 86400000);
+  const tot = Math.max(left, Math.round((exp - st) / 86400000));
+  return { days_left: left, total_days: tot };
+}
 app.post("/driver/login", async (req, res) => {
   const body = req.body || {};
   const androidId = body.androidId;
@@ -289,6 +297,7 @@ app.post("/driver/login", async (req, res) => {
     res.json({
       status: "ok",
       active: sub.rowCount ? sub.rows[0].subscription_active : false,
+      ...calcSubDays(sub.rowCount ? sub.rows[0] : null),
       token,
       driverId: driver.driver_id,
       plan: sub.rowCount ? sub.rows[0].plan : null,
@@ -311,7 +320,7 @@ app.post("/driver/login", async (req, res) => {
 app.get("/driver/status", driverSessionAuth, async (req, res) => {
   try {
     const sub = await pool.query(
-      `SELECT plan, expires_at,
+      `SELECT plan, starts_at, expires_at,
          (expires_at IS NULL OR expires_at > NOW()) AS subscription_active
        FROM subscriptions
        WHERE LOWER(driver_id) = LOWER($1) AND starts_at <= NOW()
@@ -333,6 +342,7 @@ app.get("/driver/status", driverSessionAuth, async (req, res) => {
       active: true,
       driverId: req.driverSession.login_id,
       plan: sub.rows[0].plan,
+      ...calcSubDays(sub.rows[0]),
       unlimited: sub.rows[0].plan === "vip",
       expiresAt: sub.rows[0].expires_at
     });
