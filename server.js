@@ -221,6 +221,13 @@ function calcSubDays(row) {
   const tot = Math.max(left, Math.round((exp - st) / 86400000));
   return { days_left: left, total_days: tot };
 }
+let lastBroadcast = { id: 0, title: "", text: "", ts: 0 };
+app.get("/api/broadcast", (req, res) => res.json(lastBroadcast));
+app.post("/api/broadcast", (req, res) => {
+  const b = req.body || {};
+  lastBroadcast = { id: Date.now(), title: String(b.title || "📢 TaxiPro Хабарлама"), text: String(b.text || ""), ts: Date.now() };
+  res.json({ ok: true, id: lastBroadcast.id });
+});
 app.get("/order", (req, res) => res.sendFile(require("path").join(__dirname, "public", "order.html")));
 app.post("/api/web-order", (req, res) => {
   try {
