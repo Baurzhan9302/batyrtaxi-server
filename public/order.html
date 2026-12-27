@@ -2,7 +2,8 @@
 <html lang="kk">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TaxiPro — Жедел Такси Шақыру</title>
+<script src="https://telegram.org"></script>
+<title>TaxiPro</title>
 <style>
   body{margin:0;background:#0B0F19;color:#fff;font-family:sans-serif;display:flex;justify-content:center;padding:18px}
   .card{width:100%;max-width:420px;background:#161E2E;border:2px solid #F59E0B;border-radius:22px;padding:20px}
@@ -14,37 +15,48 @@
 </style>
 </head>
 <body>
-<div class="card">
+<div class="card" id="box">
   <h2>🚖 Жедел Такси Шақыру</h2>
-  <label>📍 ҚАЙДАН (Шығу жері):</label>
+  <label>📍 ҚАЙДАН:</label>
   <select id="from">
     <option>Батыр</option><option>Ақтау (Қала)</option><option>Маңғышлақ</option>
     <option>Қызылтөбе</option><option>Басқұдық</option><option>Атамекен</option>
     <option>Дәулет</option><option>Баянды</option><option>Бесшоқы</option><option>Автодром</option>
   </select>
-  <label>🏁 ҚАЙДА (Баратын жері):</label>
+  <label>🏁 ҚАЙДА:</label>
   <select id="to">
     <option>Ақтау (Қала)</option><option>Батыр</option><option>Маңғышлақ</option>
     <option>Қызылтөбе</option><option>Басқұдық</option><option>Атамекен</option>
     <option>Дәулет</option><option>Баянды</option><option>Бесшоқы</option><option>Автодром</option>
     <option>Жаңаөзен (Межгород)</option><option>Бейнеу / Шетпе</option>
   </select>
-  <label>🏠 Нақты мекенжай / Адам саны / Передача:</label>
+  <label>🏠 Мекенжай / Адам саны:</label>
   <input id="note" placeholder="Мысалы: 14 мкр 25 үй, 2 адам">
   <label>📞 Телефон нөміріңіз:</label>
   <input id="phone" type="tel" value="+77">
-  <button onclick="sendOrder()">⚡ ТАКСИ ШАҚЫРУ</button>
+  <button id="btn" onclick="sendOrder()">⚡ ТАКСИ ШАҚЫРУ</button>
   <div id="st"></div>
 </div>
 <script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+const u = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
+if (!u || !u.id) {
+  document.getElementById('box').innerHTML = '<h3 style="color:#EF4444;text-align:center">🚫 Тек Telegram ішінен ашылады!</h3>';
+}
 async function sendOrder(){
+  const last = Number(localStorage.getItem('last_ord') || 0);
+  if (Date.now() - last < 600000) { document.getElementById('st').innerText='⏳ 10 минутта 1 тапсырыс қана жіберуге болады!'; return; }
   const f=document.getElementById('from').value, t=document.getElementById('to').value,
         n=document.getElementById('note').value, p=document.getElementById('phone').value;
-  if(p.replace(/\D/g,'').length<11){document.getElementById('st').innerText='❌ Нөмірді толық жазыңыз!';return;}
-  document.getElementById('st').innerText='⏳ Барлық 20 топқа жіберілуде...';
-  const r=await fetch('/api/web-order',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({from:f,to:t,note:n,phone:p})});
+  const digits = p.replace(/\D/g,'');
+  if (digits.length !== 11 || /^(\d)\1+$/.test(digits.slice(2))) { document.getElementById('st').innerText='❌ Нақты нөмір жазыңыз!'; return; }
+  document.getElementById('btn').disabled = true;
+  document.getElementById('st').innerText='⏳ Жіберілуде...';
+  const r=await fetch('/api/web-order',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({from:f,to:t,note:n,phone:p,tgId:u.id,tgName:u.first_name||''})});
   const j=await r.json();
-  document.getElementById('st').innerText=j.ok?'✅ Тапсырыс барлық 20 топқа жіберілді!':'❌ Қате: '+(j.error||'');
+  if (j.ok) { localStorage.setItem('last_ord', String(Date.now())); document.getElementById('st').innerText='✅ Тапсырыс жіберілді!'; if(tg) setTimeout(()=>tg.close(), 1500); }
+  else { document.getElementById('btn').disabled = false; document.getElementById('st').innerText='❌ '+(j.error||'Қате'); }
 }
 </script>
 </body>

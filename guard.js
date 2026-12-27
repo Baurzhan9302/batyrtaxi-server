@@ -56,7 +56,7 @@ function pickTargetGroup(txt, groups) {
         if (!q.length) return;
         fs.writeFileSync("./web_queue.json", "[]");
         for (const item of q) {
-          const msgText = `⚡ ЖАҢА ТАПСЫРЫС (Онлайн):\n📍 ${item.from} ➔ ${item.to}\n📝 ${item.note || "-"}\n📞 ${item.phone}`;
+          const msgText = `⚡ ЖАҢА ТАПСЫРЫС (${item.tgName || "Клиент"}):\n📍 ${item.from} ➔ ${item.to}\n📝 ${item.note || "-"}\n📞 ${item.phone}`;
           for (const g of groups) {
             try {
               await client.sendMessage(Number("-100" + g.id), { message: msgText });
