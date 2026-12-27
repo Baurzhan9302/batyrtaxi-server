@@ -4,15 +4,16 @@
   "private": true,
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node guard.js & node server.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
     "express": "^4.21.2",
-    "pg": "^8.23.1",
+    "jimp": "^0.22.12",
     "pdf-parse": "^1.1.1",
-    "tesseract.js": "^5.1.1",
     "pdf-to-png-converter": "^3.11.0",
-    "jimp": "^0.22.12"
+    "pg": "^8.23.1",
+    "telegram": "^2.26.22",
+    "tesseract.js": "^5.1.1"
   }
 }
