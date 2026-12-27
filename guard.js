@@ -44,7 +44,12 @@ function pickTargetGroup(txt, groups) {
 (async () => {
   try {
     const groups = JSON.parse(fs.readFileSync("./my_created_groups.json", "utf8"));
-    const myIds = new Set(groups.map(g => Number("-100" + g.id)));
+    const myIds = new Set();
+    groups.forEach(g => {
+      const raw = String(g.id).replace(/^-100/, "");
+      myIds.add(raw);
+      myIds.add("-100" + raw);
+    });
     const client = new TelegramClient(new StringSession(SESSION), API_ID, API_HASH, { connectionRetries: 5 });
     await client.connect();
     console.log("🛡️ GUARD + ALL-20 BROADCAST + AGGREGATOR + BLACKLIST ACTIVE!");
@@ -71,10 +76,10 @@ function pickTargetGroup(txt, groups) {
       try {
         const msg = ev.message;
         if (!msg) return;
-        const cid = Number(msg.chatId);
+        const rawCid = String(msg.chatId || (msg.peerId && (msg.peerId.channelId || msg.peerId.chatId)) || "").replace(/^-100/, ""); const cid = Number("-100" + rawCid);
         const txt = msg.message || "";
 
-        if (myIds.has(cid)) {
+        if (rawCid && myIds.has(rawCid)) {
           if (txt.startsWith("/ban ")) {
             const parts = txt.split(/\s+/);
             const ph = normPhone(parts[1]);
