@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="kk">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TaxiPro — Жедел Такси Шақыру</title>
+<style>
+  body{margin:0;background:#0B0F19;color:#fff;font-family:sans-serif;display:flex;justify-content:center;padding:18px}
+  .card{width:100%;max-width:420px;background:#161E2E;border:2px solid #F59E0B;border-radius:22px;padding:20px}
+  h2{color:#FBBF24;text-align:center;margin:0 0 14px}
+  label{display:block;font-size:12px;color:#94A3B8;margin:10px 0 4px}
+  select,input{width:100%;box-sizing:border-box;padding:13px;border-radius:14px;border:1px solid #334155;background:#0F172A;color:#fff;font-size:15px}
+  button{width:100%;margin-top:16px;padding:15px;border:none;border-radius:16px;background:linear-gradient(90deg,#F59E0B,#D97706);color:#000;font-weight:bold;font-size:16px;cursor:pointer}
+  #st{margin-top:12px;text-align:center;font-weight:bold;color:#10B981}
+</style>
+</head>
+<body>
+<div class="card">
+  <h2>🚖 Жедел Такси Шақыру</h2>
+  <label>📍 ҚАЙДАН (Шығу жері):</label>
+  <select id="from">
+    <option>Батыр</option><option>Ақтау (Қала)</option><option>Маңғышлақ</option>
+    <option>Қызылтөбе</option><option>Басқұдық</option><option>Атамекен</option>
+    <option>Дәулет</option><option>Баянды</option><option>Бесшоқы</option><option>Автодром</option>
+  </select>
+  <label>🏁 ҚАЙДА (Баратын жері):</label>
+  <select id="to">
+    <option>Ақтау (Қала)</option><option>Батыр</option><option>Маңғышлақ</option>
+    <option>Қызылтөбе</option><option>Басқұдық</option><option>Атамекен</option>
+    <option>Дәулет</option><option>Баянды</option><option>Бесшоқы</option><option>Автодром</option>
+    <option>Жаңаөзен (Межгород)</option><option>Бейнеу / Шетпе</option>
+  </select>
+  <label>🏠 Нақты мекенжай / Адам саны / Передача:</label>
+  <input id="note" placeholder="Мысалы: 14 мкр 25 үй, 2 адам">
+  <label>📞 Телефон нөміріңіз:</label>
+  <input id="phone" type="tel" value="+77">
+  <button onclick="sendOrder()">⚡ ТАКСИ ШАҚЫРУ</button>
+  <div id="st"></div>
+</div>
+<script>
+async function sendOrder(){
+  const f=document.getElementById('from').value, t=document.getElementById('to').value,
+        n=document.getElementById('note').value, p=document.getElementById('phone').value;
+  if(p.replace(/\D/g,'').length<11){document.getElementById('st').innerText='❌ Нөмірді толық жазыңыз!';return;}
+  document.getElementById('st').innerText='⏳ Барлық 20 топқа жіберілуде...';
+  const r=await fetch('/api/web-order',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({from:f,to:t,note:n,phone:p})});
+  const j=await r.json();
+  document.getElementById('st').innerText=j.ok?'✅ Тапсырыс барлық 20 топқа жіберілді!':'❌ Қате: '+(j.error||'');
+}
+</script>
+</body>
+</html>

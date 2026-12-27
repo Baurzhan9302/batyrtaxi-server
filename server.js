@@ -221,6 +221,16 @@ function calcSubDays(row) {
   const tot = Math.max(left, Math.round((exp - st) / 86400000));
   return { days_left: left, total_days: tot };
 }
+app.get("/order", (req, res) => res.sendFile(require("path").join(__dirname, "public", "order.html")));
+app.post("/api/web-order", (req, res) => {
+  try {
+    const fs = require("fs");
+    let q = []; try { q = JSON.parse(fs.readFileSync("./web_queue.json", "utf8")); } catch (_) {}
+    q.push(req.body || {});
+    fs.writeFileSync("./web_queue.json", JSON.stringify(q));
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
 app.post("/driver/login", async (req, res) => {
   const body = req.body || {};
   const androidId = body.androidId;
