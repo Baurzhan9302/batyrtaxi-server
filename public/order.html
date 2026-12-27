@@ -46,7 +46,7 @@ if (!u || !u.id) {
 }
 async function sendOrder(){
   const last = Number(localStorage.getItem('last_ord') || 0);
-  if (Date.now() - last < 600000) { document.getElementById('st').innerText='⏳ 10 минутта 1 тапсырыс қана жіберуге болады!'; return; }
+  if (Date.now() - last < 180000) { document.getElementById('st').innerText='⏳ 3 минутта 1 тапсырыс қана жіберуге болады!'; return; }
   const f=document.getElementById('from').value, t=document.getElementById('to').value,
         n=document.getElementById('note').value, p=document.getElementById('phone').value;
   const digits = p.replace(/\D/g,'');

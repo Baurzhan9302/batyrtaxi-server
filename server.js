@@ -240,7 +240,7 @@ app.post("/api/web-order", (req, res) => {
     const norm = "+7" + digits.slice(1);
     if (bl[norm] || bl[String(b.tgId)]) return res.status(403).json({ ok: false, error: "Сіз қара тізімдесіз!" });
     const now = Date.now(), key = String(b.tgId) + "_" + norm;
-    if (webRate.has(key) && now - webRate.get(key) < 600000) return res.status(429).json({ ok: false, error: "10 минут күтіңіз" });
+    if (webRate.has(key) && now - webRate.get(key) < 180000) return res.status(429).json({ ok: false, error: "3 минут күтіңіз" });
     webRate.set(key, now);
     let q = []; try { q = JSON.parse(fs.readFileSync("./web_queue.json", "utf8")); } catch (_) {}
     q.push(b);
@@ -950,7 +950,7 @@ app.post("/api/driver/sync", async (req, res) => {
     const subRes = await pool.query("SELECT plan, expires_at, (expires_at IS NULL OR expires_at > NOW()) AS is_valid FROM subscriptions WHERE driver_id = $1 ORDER BY expires_at DESC NULLS FIRST, id DESC LIMIT 1", [driver.id]);
     if (subRes.rowCount === 0 || !subRes.rows[0].is_valid) return res.json({ status: "expired", blocked: false });
     const sub = subRes.rows[0];
-    const expMs = sub.expires_at ? new Date(sub.expires_at).getTime() : (Date.now() + 3153600000000);
+    const expMs = sub.expires_at ? new Date(sub.expires_at).getTime() : (Date.now() + 3153180000000);
     return res.json({ status: "ok", blocked: false, plan: sub.plan, expiresAtMs: expMs });
   } catch (e) { return res.status(500).json({ status: "error" }); }
 });
