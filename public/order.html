@@ -2,8 +2,7 @@
 <html lang="kk">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<script src="https://telegram.org"></script>
-<title>TaxiPro</title>
+<title>Жедел Такси 24/7</title>
 <style>
   body{margin:0;background:#0B0F19;color:#fff;font-family:sans-serif;display:flex;justify-content:center;padding:18px}
   .card{width:100%;max-width:420px;background:#161E2E;border:2px solid #F59E0B;border-radius:22px;padding:20px}
@@ -15,7 +14,7 @@
 </style>
 </head>
 <body>
-<div class="card" id="box">
+<div class="card">
   <h2>🚖 Жедел Такси Шақыру</h2>
   <label>📍 ҚАЙДАН:</label>
   <select id="from">
@@ -38,24 +37,18 @@
   <div id="st"></div>
 </div>
 <script>
-const tg = window.Telegram && window.Telegram.WebApp;
-if (tg) { tg.ready(); tg.expand(); }
-const u = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
-if (!u || !u.id) {
-  document.getElementById('box').innerHTML = '<h3 style="color:#EF4444;text-align:center">🚫 Тек Telegram ішінен ашылады!</h3>';
-}
 async function sendOrder(){
   const last = Number(localStorage.getItem('last_ord') || 0);
-  if (Date.now() - last < 180000) { document.getElementById('st').innerText='⏳ 3 минутта 1 тапсырыс қана жіберуге болады!'; return; }
+  if (Date.now() - last < 600000) { document.getElementById('st').innerText='⏳ 10 минутта 1 тапсырыс қана жіберуге болады!'; return; }
   const f=document.getElementById('from').value, t=document.getElementById('to').value,
         n=document.getElementById('note').value, p=document.getElementById('phone').value;
   const digits = p.replace(/\D/g,'');
   if (digits.length !== 11 || /^(\d)\1+$/.test(digits.slice(2))) { document.getElementById('st').innerText='❌ Нақты нөмір жазыңыз!'; return; }
   document.getElementById('btn').disabled = true;
   document.getElementById('st').innerText='⏳ Жіберілуде...';
-  const r=await fetch('/api/web-order',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({from:f,to:t,note:n,phone:p,tgId:u.id,tgName:u.first_name||''})});
+  const r=await fetch('/api/web-order',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({from:f,to:t,note:n,phone:p})});
   const j=await r.json();
-  if (j.ok) { localStorage.setItem('last_ord', String(Date.now())); document.getElementById('st').innerText='✅ Тапсырыс жіберілді!'; if(tg) setTimeout(()=>tg.close(), 1500); }
+  if (j.ok) { localStorage.setItem('last_ord', String(Date.now())); document.getElementById('st').innerText='✅ Тапсырыс барлық топтарға жіберілді!'; }
   else { document.getElementById('btn').disabled = false; document.getElementById('st').innerText='❌ '+(j.error||'Қате'); }
 }
 </script>

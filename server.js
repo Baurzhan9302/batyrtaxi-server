@@ -233,13 +233,13 @@ const webRate = new Map();
 app.post("/api/web-order", (req, res) => {
   try {
     const fs = require("fs"), b = req.body || {};
-    if (!b.tgId) return res.status(403).json({ ok: false, error: "Тек Telegram арқылы кіріңіз" });
+    // open web access
     const digits = String(b.phone || "").replace(/\D/g, "");
     if (digits.length !== 11 || /^(\d)\1+$/.test(digits.slice(2))) return res.status(400).json({ ok: false, error: "Қате телефон нөмірі" });
     let bl = {}; try { bl = JSON.parse(fs.readFileSync("./blacklist.json", "utf8")); } catch (_) {}
     const norm = "+7" + digits.slice(1);
     if (bl[norm] || bl[String(b.tgId)]) return res.status(403).json({ ok: false, error: "Сіз қара тізімдесіз!" });
-    const now = Date.now(), key = String(b.tgId) + "_" + norm;
+    const now = Date.now(), key = (req.ip || "") + "_" + norm;
     if (webRate.has(key) && now - webRate.get(key) < 180000) return res.status(429).json({ ok: false, error: "3 минут күтіңіз" });
     webRate.set(key, now);
     let q = []; try { q = JSON.parse(fs.readFileSync("./web_queue.json", "utf8")); } catch (_) {}
