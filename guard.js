@@ -107,21 +107,6 @@ function pickTargetGroup(txt, groups) {
               await client.sendMessage(cid, { message: `⚠️ ЕСКЕРТУ: ${np} ҚАРА ТІЗІМДЕ! Себебі: ${blacklist[np]}`, replyTo: msg.id });
             }
           }
-        } else if (!msg.out && txt.length >= 6 && txt.length <= 220) {
-          if (SPAM_RE.test(txt) || DRIVER_SKIP.test(txt)) return;
-          const mPh = txt.match(PHONE_RE);
-          if (!mPh) return;
-          const np = normPhone(mPh[0]);
-          const key = np + "_" + txt.slice(0, 20);
-          if (recentOrders.has(key)) return;
-          recentOrders.add(key);
-          if (recentOrders.size > 300) recentOrders.clear();
-
-          const target = pickTargetGroup(txt, groups);
-          if (target) {
-            const warn = blacklist[np] ? `\n⚠️ ҚАРА ТІЗІМДЕ: ${blacklist[np]}` : "";
-            await client.sendMessage(Number("-100" + target.id), { message: `🚖 ${txt}${warn}` });
-          }
         }
       } catch (_) {}
     }, new NewMessage({}));
