@@ -213,41 +213,6 @@ async function driverSessionAuth(req, res, next) {
   }
 }
 
-function calcSubDays(row) {
-  if (!row || !row.expires_at || row.plan === "vip") return { days_left: -1, total_days: -1 };
-  const exp = new Date(row.expires_at).getTime();
-  const left = Math.max(0, Math.ceil((exp - Date.now()) / 86400000));
-  const st = row.starts_at ? new Date(row.starts_at).getTime() : (exp - left * 86400000);
-  const tot = Math.max(left, Math.round((exp - st) / 86400000));
-  return { days_left: left, total_days: tot };
-}
-let lastBroadcast = { id: 0, title: "", text: "", ts: 0 };
-app.get("/api/broadcast", (req, res) => res.json(lastBroadcast));
-app.post("/api/broadcast", (req, res) => {
-  const b = req.body || {};
-  lastBroadcast = { id: Date.now(), title: String(b.title || "📢 TaxiPro Хабарлама"), text: String(b.text || ""), ts: Date.now() };
-  res.json({ ok: true, id: lastBroadcast.id });
-});
-app.get("/order", (req, res) => res.sendFile(require("path").join(__dirname, "public", "order.html")));
-const webRate = new Map();
-app.post("/api/web-order", (req, res) => {
-  try {
-    const fs = require("fs"), b = req.body || {};
-    // open web access
-    const digits = String(b.phone || "").replace(/\D/g, "");
-    if (digits.length !== 11 || /^(\d)\1+$/.test(digits.slice(2))) return res.status(400).json({ ok: false, error: "Қате телефон нөмірі" });
-    let bl = {}; try { bl = JSON.parse(fs.readFileSync("./blacklist.json", "utf8")); } catch (_) {}
-    const norm = "+7" + digits.slice(1);
-    if (bl[norm] || bl[String(b.tgId)]) return res.status(403).json({ ok: false, error: "Сіз қара тізімдесіз!" });
-    const now = Date.now(), key = (req.ip || "") + "_" + norm;
-    if (webRate.has(key) && now - webRate.get(key) < 180000) return res.status(429).json({ ok: false, error: "3 минут күтіңіз" });
-    webRate.set(key, now);
-    let q = []; try { q = JSON.parse(fs.readFileSync("./web_queue.json", "utf8")); } catch (_) {}
-    q.push(b);
-    fs.writeFileSync("./web_queue.json", JSON.stringify(q));
-    res.json({ ok: true });
-  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
-});
 app.post("/driver/login", async (req, res) => {
   const body = req.body || {};
   const androidId = body.androidId;
@@ -324,7 +289,6 @@ app.post("/driver/login", async (req, res) => {
     res.json({
       status: "ok",
       active: sub.rowCount ? sub.rows[0].subscription_active : false,
-      ...calcSubDays(sub.rowCount ? sub.rows[0] : null),
       token,
       driverId: driver.driver_id,
       plan: sub.rowCount ? sub.rows[0].plan : null,
@@ -347,7 +311,7 @@ app.post("/driver/login", async (req, res) => {
 app.get("/driver/status", driverSessionAuth, async (req, res) => {
   try {
     const sub = await pool.query(
-      `SELECT plan, starts_at, expires_at,
+      `SELECT plan, expires_at,
          (expires_at IS NULL OR expires_at > NOW()) AS subscription_active
        FROM subscriptions
        WHERE LOWER(driver_id) = LOWER($1) AND starts_at <= NOW()
@@ -369,7 +333,6 @@ app.get("/driver/status", driverSessionAuth, async (req, res) => {
       active: true,
       driverId: req.driverSession.login_id,
       plan: sub.rows[0].plan,
-      ...calcSubDays(sub.rows[0]),
       unlimited: sub.rows[0].plan === "vip",
       expiresAt: sub.rows[0].expires_at
     });
@@ -950,7 +913,7 @@ app.post("/api/driver/sync", async (req, res) => {
     const subRes = await pool.query("SELECT plan, expires_at, (expires_at IS NULL OR expires_at > NOW()) AS is_valid FROM subscriptions WHERE driver_id = $1 ORDER BY expires_at DESC NULLS FIRST, id DESC LIMIT 1", [driver.id]);
     if (subRes.rowCount === 0 || !subRes.rows[0].is_valid) return res.json({ status: "expired", blocked: false });
     const sub = subRes.rows[0];
-    const expMs = sub.expires_at ? new Date(sub.expires_at).getTime() : (Date.now() + 3153180000000);
+    const expMs = sub.expires_at ? new Date(sub.expires_at).getTime() : (Date.now() + 3153600000000);
     return res.json({ status: "ok", blocked: false, plan: sub.plan, expiresAtMs: expMs });
   } catch (e) { return res.status(500).json({ status: "error" }); }
 });

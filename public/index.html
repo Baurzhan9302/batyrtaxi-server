@@ -285,21 +285,5 @@ function renderDrivers(){
 }
 checkSession();
 </script>
-<div style="max-width:480px;margin:18px auto;padding:16px;background:#161E2E;border:2px solid #F59E0B;border-radius:16px;color:#fff;font-family:sans-serif">
-  <h3 style="color:#FBBF24;margin:0 0 10px">📢 Барлық жүргізушілерге қалқымалы хабарлама</h3>
-  <input id="bcTitle" value="📢 TaxiPro Ақпарат" style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;border-radius:10px;border:1px solid #334155;background:#0F172A;color:#fff">
-  <textarea id="bcText" rows="3" placeholder="Хабарлама мәтінін жазыңыз..." style="width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid #334155;background:#0F172A;color:#fff"></textarea>
-  <button onclick="sendBroadcast()" style="width:100%;margin-top:10px;padding:12px;border:none;border-radius:12px;background:#F59E0B;color:#000;font-weight:bold;cursor:pointer">🚀 БАРЛЫҚ ЖҮРГІЗУШІЛЕРГЕ ЖІБЕРУ</button>
-  <div id="bcSt" style="margin-top:8px;color:#10B981;font-weight:bold"></div>
-</div>
-<script>
-async function sendBroadcast(){
-  const title=document.getElementById('bcTitle').value, text=document.getElementById('bcText').value;
-  if(!text.trim()) return;
-  const r=await fetch('/api/broadcast',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title,text})});
-  const j=await r.json();
-  document.getElementById('bcSt').innerText=j.ok?'✅ Қалқымалы хабарлама жіберілді!':'❌ Қате';
-}
-</script>
 </body>
 </html>
